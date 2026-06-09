@@ -1,0 +1,1494 @@
+// ==========================================
+// PetSpot — Full Database Schema (DBML)
+// ==========================================
+// Covers all 10 modules from PetSpot_modules.md
+// Format mirrors Pulsify dbSchema conventions:
+//   - MongoDB ObjectId as varchar PKs
+//   - Embedded JSON arrays/objects where appropriate
+//   - Detailed column-level notes
+//   - Indexes with query-path annotations
+//   - Foreign key refs collected at the bottom
+// ==========================================
+
+
+// ==========================================
+// ENUMS
+// ==========================================
+
+// --- Module 1: Pet Profiles ---
+
+Enum Species {
+  Dog
+  Cat
+  Bird
+  Fish
+  Rabbit
+  Reptile
+  Hamster
+  Other
+}
+
+Enum Gender {
+  Male
+  Female
+}
+
+Enum ActivityStatus {
+  Active
+  LookingForPlaymates
+  AvailableForBreeding
+  Retired
+  Deceased [note: 'Memorial mode — profile preserved, interactions disabled']
+}
+
+Enum ProfileVisibility {
+  Public
+  FriendsOnly
+  Private
+}
+
+// --- Module 2: Matchmaking ---
+
+Enum MatchType {
+  Playdate
+  Breeding
+}
+
+Enum MatchStatus {
+  Pending
+  Matched
+  Unmatched
+}
+
+Enum SwipeDirection {
+  Right [note: 'Interested']
+  Left [note: 'Pass']
+}
+
+Enum PlaydateStatus {
+  Proposed
+  Confirmed
+  Completed
+  Cancelled
+}
+
+Enum BreedingInquiryStatus {
+  Pending
+  Accepted
+  Declined
+}
+
+// --- Module 3: Marketplace ---
+
+Enum ProductCategory {
+  FoodAndTreats
+  Accessories
+  Clothing
+  Toys
+  HealthAndGrooming
+  BedsAndHousing
+  Training
+}
+
+Enum OrderStatus {
+  Pending
+  Paid
+  Shipped
+  Delivered
+  Returned
+  Cancelled
+}
+
+Enum PaymentMethod {
+  Card
+  MobileWallet
+  CashOnDelivery [note: 'Critical for Egyptian market']
+}
+
+Enum SubscriptionFrequency {
+  Weekly
+  Monthly
+}
+
+// --- Module 4: Services & Booking ---
+
+Enum ServiceType {
+  Veterinary
+  Grooming
+  Training
+  Sitting
+  Walking
+  Photography
+}
+
+Enum BookingStatus {
+  Pending
+  Confirmed
+  InProgress
+  Completed
+  Cancelled
+}
+
+Enum PaymentStatus {
+  Unpaid
+  Prepaid
+  Paid
+  Refunded
+}
+
+// --- Module 5: Health & Records ---
+
+Enum ConditionType {
+  Allergy
+  Chronic
+  Other
+}
+
+Enum MedicationDoseStatus {
+  Given
+  Missed
+  Skipped
+}
+
+// --- Module 6: Social Feed ---
+
+Enum ContentType {
+  Photo
+  Video
+  Carousel
+  Text
+}
+
+Enum ReactionType {
+  Paw [note: '🐾']
+  Heart [note: '❤️']
+  Laugh [note: '😂']
+  Wow [note: '😮']
+}
+
+// --- Module 7: Lost & Found ---
+
+Enum MissingReportStatus {
+  Active
+  Found
+  Archived
+}
+
+Enum FoundReportStatus {
+  Open
+  Claimed
+}
+
+// --- Module 8: Messaging ---
+
+Enum ThreadType {
+  Direct
+  Group
+}
+
+Enum ThreadContextType {
+  Match
+  Booking
+  Marketplace
+  General
+}
+
+Enum MessageType {
+  Text
+  Image
+  Voice
+  Location
+  PlaydateCard [note: 'Structured card with date/time/location — integrates with Matchmaking']
+  ProductCard [note: 'Inline card with thumbnail — integrates with Marketplace']
+}
+
+// --- Module 9: Auth & User Management ---
+
+Enum AuthProvider {
+  Email
+  Google
+  Apple
+  Facebook
+  Phone [note: 'SMS OTP — important for markets where phone > email']
+}
+
+Enum AccountType {
+  PetOwner
+  ServiceProvider
+  Vendor
+}
+
+Enum VerificationType {
+  Email
+  Phone
+  IdDocument [note: 'Required for breeders and vendors']
+}
+
+Enum VerificationStatus {
+  Pending
+  Approved
+  Rejected
+}
+
+// --- Module 10: Admin & Trust & Safety ---
+
+Enum ReportTargetType {
+  User
+  Post
+  Message
+  Listing
+  CommunityPost
+}
+
+Enum ReportReason {
+  Spam
+  InappropriateContent
+  Harassment
+  Fraud
+  AnimalAbuse
+  MisleadingListing
+  Other
+}
+
+Enum ReportStatus {
+  Pending
+  Reviewed
+  Dismissed
+}
+
+Enum ModerationActionType {
+  Warn
+  Suspend
+  Ban
+  ContentRemove
+}
+
+// --- Shared / Cross-Module ---
+
+Enum NotificationActionType {
+  LIKE
+  COMMENT
+  FOLLOW
+  MATCH
+  MESSAGE
+  BOOKING_UPDATE
+  PLAYDATE_REMINDER
+  MISSING_PET_ALERT
+  SIGHTING
+  VACCINE_REMINDER
+  MEDICATION_REMINDER
+  ORDER_UPDATE
+  SYSTEM
+}
+
+Enum NotificationEntityType {
+  Post
+  Comment
+  Pet
+  Match
+  Playdate
+  Booking
+  MissingReport
+  Sighting
+  Message
+  Order
+  Vaccination
+  Medication
+}
+
+
+// ==========================================
+// 1. USERS & AUTH (Module 9)
+// ==========================================
+
+Table users {
+  _id varchar [primary key, note: 'MongoDB ObjectId']
+  email varchar [unique]
+  phone varchar [unique, note: 'E.164 format. Required for Service Providers. Primary auth method in phone-first markets.']
+  password_hash varchar [note: 'bcrypt or argon2 hashed. Null for social-only auth.']
+  display_name varchar
+  avatar_url varchar
+  bio text
+  location_city varchar
+
+  account_type AccountType [not null, note: 'Selected at signup: PetOwner, ServiceProvider, Vendor']
+  roles json [not null, note: 'Embedded Array of UserRole strings. A single user can hold multiple roles (e.g., Owner + Vendor). Used for permission checks.']
+  auth_provider AuthProvider [not null]
+
+  is_verified boolean [default: false, note: 'Email or phone verified']
+  is_active boolean [default: true, note: 'False = soft-deleted. 30-day recovery window before hard delete.']
+  is_suspended boolean [default: false]
+  is_private boolean [default: false, note: 'Private accounts hide content from non-followers']
+
+  notification_preferences json [note: 'Embedded Object: { social: bool, bookings: bool, marketplace: bool, health_reminders: bool, missing_alerts: bool }. Granular per-module toggles.']
+  location_sharing_enabled boolean [default: true]
+
+  two_factor_enabled boolean [default: false]
+  two_factor_secret varchar [note: 'TOTP secret. Encrypted at rest. Null if 2FA not enabled.']
+
+  device_tokens json [note: 'Embedded Array of { token: varchar, platform: (ios|android), updated_at: timestamp }. For FCM push notifications.']
+
+  followers_count integer [default: 0]
+  following_count integer [default: 0]
+  pet_count integer [default: 0]
+
+  last_login_at timestamp
+  created_at timestamp
+
+  indexes {
+    email [unique]
+    phone [unique]
+    location_city [note: 'Allows filtering users by city for local features']
+  }
+}
+
+Table refresh_tokens {
+  _id varchar [primary key]
+  user_id varchar [not null]
+  token_hash varchar [not null, note: 'Store only the hashed token, never plaintext. SHA-256.']
+  device_info varchar [note: 'User-Agent or device identifier for session management UI']
+  ip_address varchar
+  expires_at timestamp [not null, note: 'Long-lived: 30 days. Rotate on each use.']
+  is_revoked boolean [default: false]
+  created_at timestamp
+
+  indexes {
+    user_id [note: '"All sessions for user X" — session management page']
+    token_hash [unique, note: 'Fast lookup on token refresh']
+  }
+}
+
+Table verification_requests {
+  _id varchar [primary key]
+  user_id varchar [not null]
+  type VerificationType [not null]
+  status VerificationStatus [not null, default: 'Pending']
+  document_url varchar [note: 'S3 path. For IdDocument type: business license, vet certificate, kennel license, etc.']
+  reviewed_by varchar [note: 'Admin user _id who reviewed. Null while Pending.']
+  review_note text [note: 'Feedback message sent to user on rejection']
+  reviewed_at timestamp
+  created_at timestamp
+
+  indexes {
+    user_id
+    status [note: 'Admin queue: filter by Pending verification requests']
+    (user_id, type) [note: 'Check if user already has a pending request of this type']
+  }
+}
+
+
+// ==========================================
+// 2. PET PROFILES (Module 1)
+// ==========================================
+
+Table pets {
+  _id varchar [primary key]
+  owner_id varchar [not null]
+  name varchar [not null]
+  species Species [not null]
+  breed_ids json [note: 'Embedded Array of breed _ids. Supports mixed breeds. References breeds table.']
+  age_years integer
+  age_months integer [note: 'Combined with age_years for precision. E.g., 2 years 3 months.']
+  date_of_birth date [note: 'Optional. If provided, age auto-calculated.']
+  gender Gender
+  weight_kg float
+  is_neutered boolean [default: false]
+
+  profile_photo_url varchar
+  photos json [note: 'Embedded Array of { url: varchar, caption: varchar, uploaded_at: timestamp }. Gallery images.']
+  intro_video_url varchar [note: 'Short intro video clip']
+
+  bio text
+  personality_tags json [note: 'Embedded Array of strings from curated set: Playful, Shy, Aggressive, KidFriendly, GoodWithAnimals, Trained, etc. Used by Matchmaking compatibility scoring.']
+  
+  activity_status ActivityStatus [not null, default: 'Active']
+  visibility ProfileVisibility [not null, default: 'Public']
+
+  verification_badges json [note: 'Embedded Array of strings: Vaccinated, VetVerified, LicensedBreeder, Microchipped. Unlocked by verification flows.']
+
+  is_deceased boolean [default: false, note: 'Memorial mode. Soft-preserves profile, posts, and memories. Disables matchmaking and active features.']
+
+  qr_code_url varchar [note: 'Auto-generated QR code linking to pet profile. Physical use: collar tag.']
+
+  location_lat float [note: 'Last known location latitude. Used for proximity queries in Matchmaking and Lost & Found.']
+  location_lng float [note: 'Last known location longitude.']
+
+  created_at timestamp
+  updated_at timestamp
+
+  indexes {
+    owner_id [note: '"All pets belonging to owner X" query path']
+    species [note: 'Filter by species across matchmaking and feed']
+    activity_status [note: 'Filter active/available pets for matchmaking']
+    (location_lat, location_lng) [note: 'Geo-proximity queries. Consider PostGIS or MongoDB 2dsphere index in production.']
+  }
+}
+
+Table breeds {
+  _id varchar [primary key]
+  species Species [not null]
+  name varchar [not null, note: 'Official breed name from registry (FCI, AKC, TICA, etc.)']
+  avg_weight_kg float
+  avg_lifespan_years integer
+  size_category varchar [note: 'Tiny, Small, Medium, Large, Giant']
+  common_traits json [note: 'Embedded Array of trait strings for auto-fill on breed selection']
+  is_mixed boolean [default: false, note: 'True for "Mixed Breed" placeholder entries']
+  registry_source varchar [note: 'FCI, AKC, TICA, etc. — provenance of breed data']
+  created_at timestamp
+
+  indexes {
+    species [note: 'Filter breeds by species for breed selector dropdown']
+    (species, name) [unique, note: 'No duplicate breed names within a species']
+  }
+}
+
+
+// ==========================================
+// 3. MATCHMAKING (Module 2)
+// ==========================================
+
+Table swipes {
+  _id varchar [primary key]
+  swiper_pet_id varchar [not null]
+  swiped_pet_id varchar [not null]
+  direction SwipeDirection [not null]
+  created_at timestamp
+
+  indexes {
+    swiper_pet_id [note: '"Swipe history for pet X" — prevent re-showing swiped profiles']
+    swiped_pet_id [note: '"Who swiped right on pet Y" — mutual match detection']
+    (swiper_pet_id, swiped_pet_id) [unique, note: 'One swipe per pet pair. Update direction on re-swipe.']
+  }
+}
+
+Table matches {
+  _id varchar [primary key]
+  pet_a_id varchar [not null, note: 'Lower ObjectId by convention to avoid duplicate (A,B) vs (B,A)']
+  pet_b_id varchar [not null]
+  match_type MatchType [not null]
+  status MatchStatus [not null, default: 'Pending']
+
+  compatibility_score float [note: 'Computed from shared personality tags, temperament compatibility, breed rules. Range 0.0–1.0. Cached; recomputed by background job on profile changes.']
+
+  thread_id varchar [note: 'References threads._id. Auto-created on mutual match to open chat.']
+
+  created_at timestamp
+  unmatched_at timestamp [note: 'Null until one party unmatches']
+
+  indexes {
+    pet_a_id
+    pet_b_id
+    (pet_a_id, pet_b_id) [unique, note: 'One match record per pet pair']
+    status [note: 'Filter active matches']
+  }
+}
+
+Table playdates {
+  _id varchar [primary key]
+  match_id varchar [not null]
+  proposed_by varchar [not null, note: 'Owner _id who proposed the playdate']
+  date_time timestamp [not null]
+  location_name varchar [note: 'Venue name — pulled from pet-friendly venues list']
+  location_lat float
+  location_lng float
+  status PlaydateStatus [not null, default: 'Proposed']
+  notes text [note: 'Additional details from the proposer']
+
+  rating_a integer [note: '1–5 star rating from pet_a owner. Null until completed.']
+  rating_b integer [note: '1–5 star rating from pet_b owner. Null until completed.']
+
+  reminder_sent boolean [default: false, note: '1-hour pre-playdate reminder notification flag']
+
+  created_at timestamp
+
+  indexes {
+    match_id [note: 'All playdates for a given match']
+    proposed_by
+    status [note: 'Filter upcoming/confirmed playdates']
+    date_time [note: 'Chronological ordering and reminder job queries']
+  }
+}
+
+Table breeding_inquiries {
+  _id varchar [primary key]
+  match_id varchar [not null]
+  inquirer_id varchar [not null, note: 'Owner _id who initiated the inquiry']
+  message text [note: 'Structured inquiry form submission']
+  health_cert_url varchar [note: 'S3 path to vet-verified health certificate']
+  pedigree_info json [note: 'Embedded Object: { sire: varchar, dam: varchar, generation_depth: int, registry: varchar }']
+  status BreedingInquiryStatus [not null, default: 'Pending']
+  created_at timestamp
+
+  indexes {
+    match_id
+    inquirer_id
+    status [note: 'Filter pending inquiries for review']
+  }
+}
+
+
+// ==========================================
+// 4. MARKETPLACE (Module 3)
+// ==========================================
+
+Table products {
+  _id varchar [primary key]
+  seller_id varchar [not null, note: 'User _id. Can be a Vendor (B2C) or Owner (C2C secondhand)']
+  title varchar [not null]
+  description text
+  category ProductCategory [not null]
+  species_tags json [note: 'Embedded Array of Species strings. Enables "For Your Pets" personalization by matching buyer pet profiles.']
+  breed_tags json [note: 'Embedded Array of breed names for finer-grained recommendations']
+
+  base_price float [not null, note: 'Price in local currency (EGP). For products with variants, this is the starting/default price.']
+  variants json [note: 'Embedded Array of { name: varchar, options: [{ label: varchar, price_override: float, stock_qty: int }] }. E.g., Size: [Small, Medium, Large].']
+
+  stock_qty integer [default: 0, note: 'Total stock across all variants. For variant products, this is the sum. Enforce at app layer.']
+  images json [not null, note: 'Embedded Array of image URLs. First image = primary listing photo.']
+
+  is_secondhand boolean [default: false, note: 'True = C2C resale listing (owner-to-owner)']
+  is_active boolean [default: true, note: 'Seller can deactivate without deleting']
+
+  rating_avg float [default: 0, note: 'Denormalized average from product_reviews. Updated on new review.']
+  review_count integer [default: 0]
+
+  created_at timestamp
+  updated_at timestamp
+
+  indexes {
+    seller_id [note: '"All products by seller X" — vendor dashboard']
+    category [note: 'Category browsing']
+    is_secondhand [note: 'Separate C2C from B2C listings']
+    rating_avg [note: 'Sort by rating']
+    created_at [note: 'Sort by newest']
+  }
+}
+
+Table orders {
+  _id varchar [primary key]
+  buyer_id varchar [not null]
+  items json [not null, note: 'Embedded Array of { product_id: varchar, seller_id: varchar, title: varchar, variant_label: varchar, qty: int, unit_price: float, subtotal: float }. Snapshot at purchase time — immune to later product edits.']
+  total_price float [not null]
+
+  delivery_address json [not null, note: 'Embedded Object: { street: varchar, city: varchar, governorate: varchar, postal_code: varchar, phone: varchar }. Snapshot — not a live reference.']
+
+  payment_method PaymentMethod [not null]
+  payment_reference varchar [note: 'Gateway transaction ID from Fawry / Paymob / Stripe']
+
+  status OrderStatus [not null, default: 'Pending']
+  tracking_number varchar [note: 'Shipping carrier tracking number. Null until shipped.']
+  shipped_at timestamp
+  delivered_at timestamp
+
+  created_at timestamp
+  updated_at timestamp
+
+  indexes {
+    buyer_id [note: '"My orders" page']
+    status [note: 'Admin/seller dashboard: filter by pending, shipped, etc.']
+    created_at [note: 'Chronological order listing']
+  }
+}
+
+Table product_subscriptions {
+  _id varchar [primary key]
+  buyer_id varchar [not null]
+  product_id varchar [not null]
+  frequency SubscriptionFrequency [not null]
+  quantity integer [not null, default: 1]
+  next_delivery_date date [not null]
+  is_active boolean [default: true]
+  created_at timestamp
+  updated_at timestamp
+
+  indexes {
+    buyer_id [note: '"My subscriptions" page']
+    next_delivery_date [note: 'Background job: query subscriptions due for processing today']
+    is_active
+  }
+}
+
+Table product_reviews {
+  _id varchar [primary key]
+  product_id varchar [not null]
+  reviewer_id varchar [not null]
+  order_id varchar [not null, note: 'Ties review to a verified purchase. One review per product per order.']
+  rating integer [not null, note: '1–5 stars']
+  text text
+  photos json [note: 'Embedded Array of image URLs. Photo reviews.']
+  created_at timestamp
+
+  indexes {
+    product_id [note: 'All reviews for a product']
+    reviewer_id
+    (product_id, order_id, reviewer_id) [unique, note: 'One review per product per order per user']
+  }
+}
+
+Table seller_reviews {
+  _id varchar [primary key]
+  seller_id varchar [not null]
+  reviewer_id varchar [not null]
+  order_id varchar [not null]
+  rating integer [not null, note: '1–5 stars. Separate from product rating.']
+  text text
+  created_at timestamp
+
+  indexes {
+    seller_id [note: 'All reviews for a seller — seller profile page']
+    (seller_id, order_id, reviewer_id) [unique, note: 'One seller review per order per user']
+  }
+}
+
+
+// ==========================================
+// 5. SERVICES & BOOKING (Module 4)
+// ==========================================
+
+Table service_providers {
+  _id varchar [primary key]
+  user_id varchar [not null, unique, note: 'One service provider profile per user account']
+  business_name varchar [not null]
+  service_types json [not null, note: 'Embedded Array of ServiceType strings']
+  species_handled json [not null, note: 'Embedded Array of Species strings']
+
+  location_lat float [not null]
+  location_lng float [not null]
+  location_address varchar
+
+  bio text
+  certifications json [note: 'Embedded Array of { name: varchar, document_url: varchar, verified: bool }. Stored in S3.']
+  photos json [note: 'Embedded Array of image URLs']
+
+  rating_avg float [default: 0]
+  review_count integer [default: 0]
+  response_time_hours float [note: 'Average response time — denormalized metric']
+
+  is_verified boolean [default: false, note: 'Verified badge after document review by admin']
+  is_emergency_available boolean [default: false, note: 'For vets: shows in Emergency tab with real-time availability flag']
+  emergency_phone varchar [note: 'One-tap call button for emergency vet feature']
+
+  commission_rate float [default: 0.10, note: 'Platform commission per booking. Default 10%. Configurable per provider.']
+
+  created_at timestamp
+
+  indexes {
+    user_id [unique]
+    (location_lat, location_lng) [note: 'Geo-proximity queries for map-based and list-based discovery']
+    is_verified
+    rating_avg [note: 'Affects search ranking']
+    is_emergency_available [note: 'Emergency tab: nearest open vets query']
+  }
+}
+
+Table service_listings {
+  _id varchar [primary key]
+  provider_id varchar [not null, note: 'References service_providers._id']
+  service_type ServiceType [not null]
+  title varchar [not null]
+  description text
+  price float [not null, note: 'Price in local currency (EGP)']
+  duration_minutes integer [not null]
+  species_tags json [note: 'Embedded Array of Species strings. Subset of provider species_handled.']
+  is_active boolean [default: true]
+  created_at timestamp
+
+  indexes {
+    provider_id [note: 'All services offered by a provider']
+    service_type [note: 'Filter by service type']
+  }
+}
+
+Table bookings {
+  _id varchar [primary key]
+  owner_id varchar [not null]
+  provider_id varchar [not null, note: 'References service_providers._id']
+  service_listing_id varchar [not null]
+  pet_id varchar [not null]
+
+  date_time timestamp [not null]
+  end_time timestamp [note: 'Calculated from date_time + service_listing.duration_minutes']
+
+  status BookingStatus [not null, default: 'Pending']
+  payment_status PaymentStatus [not null, default: 'Unpaid']
+  payment_reference varchar [note: 'Gateway transaction ID']
+
+  notes text [note: 'Pre-appointment instructions from owner']
+
+  is_recurring boolean [default: false]
+  recurrence_rule varchar [note: 'RRULE string for recurring bookings (e.g., weekly grooming). Null for one-off.']
+
+  cancellation_reason text
+  cancelled_at timestamp
+  completed_at timestamp
+
+  created_at timestamp
+  updated_at timestamp
+
+  indexes {
+    owner_id [note: '"My bookings" page']
+    provider_id [note: 'Provider dashboard: upcoming appointments']
+    pet_id
+    date_time [note: 'Chronological ordering and conflict detection']
+    status [note: 'Filter by status']
+    (provider_id, date_time) [note: 'Double-booking prevention — check overlap at app layer with optimistic locking']
+  }
+}
+
+Table provider_availability {
+  _id varchar [primary key]
+  provider_id varchar [not null, note: 'References service_providers._id']
+  date date [not null]
+  slots json [not null, note: 'Embedded Array of { start_time: varchar (HH:mm), end_time: varchar (HH:mm), is_booked: bool, booking_id: varchar|null }']
+  is_blocked boolean [default: false, note: 'True = entire day blocked (holiday, day off)']
+  created_at timestamp
+
+  indexes {
+    provider_id
+    (provider_id, date) [unique, note: 'One availability record per provider per day']
+    date [note: 'Query available slots for a specific date range']
+  }
+}
+
+Table booking_reviews {
+  _id varchar [primary key]
+  booking_id varchar [not null, unique]
+  provider_id varchar [not null]
+  reviewer_id varchar [not null, note: 'Owner user _id']
+  rating integer [not null, note: '1–5 stars']
+  text text
+  provider_response text [note: 'Provider can respond to reviews']
+  responded_at timestamp
+  created_at timestamp
+
+  indexes {
+    provider_id [note: 'All reviews for a provider — affects search ranking']
+    booking_id [unique, note: 'One review per booking']
+  }
+}
+
+Table walk_tracking {
+  _id varchar [primary key]
+  booking_id varchar [not null, unique, note: 'Only for Walking service type bookings']
+  provider_id varchar [not null]
+  pet_id varchar [not null]
+
+  check_in_at timestamp
+  check_out_at timestamp
+
+  route_points json [note: 'Embedded Array of { lat: float, lng: float, timestamp: timestamp }. GPS breadcrumb trail streamed via WebSocket.']
+  distance_km float [note: 'Calculated from route_points on completion']
+
+  photo_updates json [note: 'Embedded Array of { url: varchar, caption: varchar, sent_at: timestamp }. Mid-walk photos sent to owner.']
+
+  indexes {
+    booking_id [unique]
+    provider_id
+  }
+}
+
+
+// ==========================================
+// 6. HEALTH & RECORDS (Module 5)
+// ==========================================
+
+Table vet_visits {
+  _id varchar [primary key]
+  pet_id varchar [not null]
+  date date [not null]
+  clinic varchar
+  vet_name varchar
+  reason text
+  diagnosis text
+  treatment text
+  attachments json [note: 'Embedded Array of { url: varchar, filename: varchar, type: varchar (pdf|image) }. Prescriptions, test results, X-rays stored in S3.']
+  created_at timestamp
+
+  indexes {
+    pet_id [note: '"Full vet history for pet X" — health timeline']
+    (pet_id, date) [note: 'Chronological vet visit history']
+  }
+}
+
+Table vaccinations {
+  _id varchar [primary key]
+  pet_id varchar [not null]
+  vaccine_name varchar [not null]
+  date_given date [not null]
+  batch_number varchar
+  clinic varchar
+  next_due_date date [note: 'Booster due date. Used by reminder background job.']
+  is_verified boolean [default: false, note: 'True = vet-verified. Unlocks "Vaccinated" badge on pet profile.']
+  verified_by varchar [note: 'Admin or vet user _id who verified']
+  reminder_sent boolean [default: false, note: 'Flag to prevent duplicate reminder notifications']
+  created_at timestamp
+
+  indexes {
+    pet_id [note: 'All vaccinations for a pet']
+    next_due_date [note: 'Background job: query vaccines due for reminder within next N days']
+    is_verified
+  }
+}
+
+Table medications {
+  _id varchar [primary key]
+  pet_id varchar [not null]
+  drug_name varchar [not null]
+  dose varchar [not null, note: 'E.g., "10mg", "2 tablets"']
+  frequency varchar [not null, note: 'E.g., "Twice daily", "Every 8 hours"']
+  start_date date [not null]
+  end_date date [note: 'Null = ongoing/indefinite']
+  is_active boolean [default: true, note: 'Auto-set to false when end_date passes']
+  notes text
+  created_at timestamp
+
+  indexes {
+    pet_id [note: 'All medications for a pet — active medications list']
+    (pet_id, is_active) [note: 'Fast query: currently active medications for a pet']
+  }
+}
+
+Table medication_doses {
+  _id varchar [primary key]
+  medication_id varchar [not null]
+  pet_id varchar [not null]
+  scheduled_at timestamp [not null, note: 'When this dose was due']
+  status MedicationDoseStatus [not null, note: 'Given, Missed, or Skipped']
+  recorded_at timestamp [note: 'When the owner marked the dose']
+
+  indexes {
+    medication_id
+    (pet_id, scheduled_at) [note: 'Daily medication log view — ordered by schedule time']
+  }
+}
+
+Table weight_entries {
+  _id varchar [primary key]
+  pet_id varchar [not null]
+  weight_kg float [not null]
+  date date [not null]
+  notes varchar
+  created_at timestamp
+
+  indexes {
+    pet_id
+    (pet_id, date) [note: 'Growth chart: weight over time. Unique per pet per day.']
+  }
+}
+
+Table health_conditions {
+  _id varchar [primary key]
+  pet_id varchar [not null]
+  condition_type ConditionType [not null]
+  name varchar [not null, note: 'E.g., "Chicken allergy", "Hip dysplasia", "Diabetes"']
+  description text
+  diagnosed_date date
+  is_active boolean [default: true, note: 'Chronic conditions remain active. Resolved conditions marked inactive.']
+  created_at timestamp
+
+  indexes {
+    pet_id [note: 'All known conditions for a pet']
+    (pet_id, is_active) [note: 'Active allergy & condition register — shown to vets on shared access']
+  }
+}
+
+Table health_access_links {
+  _id varchar [primary key]
+  pet_id varchar [not null]
+  owner_id varchar [not null]
+  access_code varchar [not null, unique, note: 'Short alphanumeric code or UUID. Shared with vet for temporary access.']
+  expires_at timestamp [not null, note: 'Access expires after set duration']
+  is_used boolean [default: false]
+  created_at timestamp
+
+  indexes {
+    access_code [unique, note: 'Fast lookup when vet enters the code']
+    pet_id
+    expires_at [note: 'Background job: clean up expired links']
+  }
+}
+
+
+// ==========================================
+// 7. SOCIAL FEED (Module 6)
+// ==========================================
+
+Table posts {
+  _id varchar [primary key]
+  author_id varchar [not null, note: 'Owner user _id']
+  pet_id varchar [note: 'Tagged pet. Null for general posts.']
+  content_type ContentType [not null]
+  media_urls json [note: 'Embedded Array of media URLs. For carousel: ordered array. Videos transcoded to multiple resolutions.']
+  caption text
+  location varchar [note: 'Location tag text — e.g., "Al-Azhar Park, Cairo"']
+  hashtags json [note: 'Embedded Array of hashtag strings (without #). Extracted from caption on save.']
+  mentioned_user_ids json [note: 'Embedded Array of user _ids @mentioned in caption']
+
+  like_count integer [default: 0]
+  comment_count integer [default: 0]
+  share_count integer [default: 0]
+  save_count integer [default: 0]
+
+  is_hidden boolean [default: false, note: 'Admin moderation flag']
+  created_at timestamp
+
+  indexes {
+    author_id [note: '"All posts by user X" — profile feed']
+    pet_id [note: '"All posts featuring pet Y" — pet profile gallery']
+    created_at [note: 'Chronological "Following" feed']
+    hashtags [note: 'Multikey index — hashtag search and trending hashtag aggregation']
+  }
+}
+
+Table stories {
+  _id varchar [primary key]
+  author_id varchar [not null]
+  media_url varchar [not null]
+  media_type varchar [note: 'image or video']
+  expires_at timestamp [not null, note: 'created_at + 24 hours. Auto-deleted or archived by background job.']
+  view_count integer [default: 0]
+  reactions json [note: 'Embedded Array of { user_id: varchar, reaction: ReactionType, created_at: timestamp }. Lightweight emoji-only reactions.']
+  created_at timestamp
+
+  indexes {
+    author_id [note: 'Stories strip: all active stories from followed users']
+    expires_at [note: 'Background job: clean up expired stories']
+  }
+}
+
+Table comments {
+  _id varchar [primary key]
+  post_id varchar [not null]
+  author_id varchar [not null]
+  text text [not null]
+  parent_comment_id varchar [note: 'Self-reference for one-level-deep threading. ENFORCE MAX_DEPTH=1 at app layer.']
+  mentioned_user_ids json [note: 'Embedded Array of @mentioned user _ids']
+  like_count integer [default: 0]
+  is_hidden boolean [default: false, note: 'Moderation flag']
+  created_at timestamp
+
+  indexes {
+    post_id [note: 'All comments on a post']
+    author_id
+    (post_id, created_at) [note: 'Paginated comment loading, newest/oldest first']
+  }
+}
+
+Table post_likes {
+  _id varchar [primary key]
+  user_id varchar [not null]
+  post_id varchar [not null]
+  reaction ReactionType [note: '🐾❤️😂😮 — pet-themed reactions. Null = default like (paw).']
+  created_at timestamp
+
+  indexes {
+    user_id [note: '"All posts liked by user X"']
+    post_id [note: '"All users who liked post Y" — engagement list']
+    (user_id, post_id) [unique, note: 'One reaction per user per post']
+  }
+}
+
+Table post_saves {
+  _id varchar [primary key]
+  user_id varchar [not null]
+  post_id varchar [not null]
+  collection_name varchar [default: 'Saved', note: 'User-defined collections for organizing saved posts']
+  created_at timestamp
+
+  indexes {
+    user_id [note: '"Saved posts" page']
+    (user_id, post_id) [unique, note: 'One save per user per post per collection']
+  }
+}
+
+Table communities {
+  _id varchar [primary key]
+  name varchar [not null]
+  description text
+  species_tag Species [note: 'Primary species affiliation. Null for topic-based communities.']
+  breed_tag varchar [note: 'Specific breed affiliation, e.g., "Golden Retriever"']
+  topic varchar [note: 'For topic communities: "Senior Pets", "Rescue & Adoption", "Raw Feeding", "Pet Travel", etc.']
+  cover_photo_url varchar
+  admin_ids json [not null, note: 'Embedded Array of user _ids. Community moderators.']
+  member_count integer [default: 0]
+  is_private boolean [default: false]
+  created_at timestamp
+
+  indexes {
+    species_tag [note: 'Browse communities by species']
+    member_count [note: 'Sort by popularity']
+  }
+}
+
+Table community_members {
+  _id varchar [primary key]
+  community_id varchar [not null]
+  user_id varchar [not null]
+  is_admin boolean [default: false]
+  joined_at timestamp
+
+  indexes {
+    community_id [note: 'All members of a community']
+    user_id [note: 'All communities a user belongs to']
+    (community_id, user_id) [unique, note: 'Prevents duplicate membership']
+  }
+}
+
+Table community_posts {
+  _id varchar [primary key]
+  community_id varchar [not null]
+  author_id varchar [not null]
+  content text
+  media_urls json [note: 'Embedded Array of media URLs']
+  is_pinned boolean [default: false, note: 'Only community admins can pin']
+  like_count integer [default: 0]
+  comment_count integer [default: 0]
+  is_hidden boolean [default: false]
+  created_at timestamp
+
+  indexes {
+    community_id [note: 'All posts in a community']
+    (community_id, is_pinned, created_at) [note: 'Pinned first, then chronological']
+    author_id
+  }
+}
+
+Table challenges {
+  _id varchar [primary key]
+  title varchar [not null, note: 'E.g., "Best Halloween Costume", "Funniest Face Friday"']
+  description text
+  cover_image_url varchar
+  start_date timestamp [not null]
+  end_date timestamp [not null]
+  prize_description varchar [note: 'Featured badge, marketplace discount voucher, etc.']
+  winner_ids json [note: 'Embedded Array of user _ids. Set after challenge ends.']
+  submission_count integer [default: 0]
+  is_active boolean [default: true]
+  created_at timestamp
+
+  indexes {
+    is_active [note: 'Currently running challenges']
+    end_date [note: 'Background job: close expired challenges']
+  }
+}
+
+Table challenge_submissions {
+  _id varchar [primary key]
+  challenge_id varchar [not null]
+  user_id varchar [not null]
+  pet_id varchar
+  media_url varchar [not null]
+  caption text
+  vote_count integer [default: 0]
+  created_at timestamp
+
+  indexes {
+    challenge_id [note: 'Submission gallery for a challenge']
+    (challenge_id, user_id) [unique, note: 'One submission per user per challenge']
+    vote_count [note: 'Sort by community votes']
+  }
+}
+
+Table follows {
+  _id varchar [primary key]
+  follower_id varchar [not null]
+  following_id varchar [not null]
+  created_at timestamp
+
+  indexes {
+    follower_id [note: '"Who is user X following?" query path']
+    following_id [note: '"Who follows user X?" query path']
+    (follower_id, following_id) [unique, note: 'Prevents duplicate follows']
+  }
+}
+
+Table blocks {
+  _id varchar [primary key]
+  blocker_id varchar [not null]
+  blocked_id varchar [not null]
+  created_at timestamp
+
+  indexes {
+    blocker_id [note: 'Block list for a user — filter blocked users from all queries']
+    (blocker_id, blocked_id) [unique, note: 'Prevents duplicate blocks']
+  }
+}
+
+
+// ==========================================
+// 8. LOST & FOUND (Module 7)
+// ==========================================
+
+Table missing_reports {
+  _id varchar [primary key]
+  pet_id varchar [not null]
+  owner_id varchar [not null]
+  last_seen_lat float [not null]
+  last_seen_lng float [not null]
+  last_seen_at timestamp [not null]
+  description text [note: 'Additional context: "Ran out of the garden gate", "Last seen near Al-Azhar Park"']
+  status MissingReportStatus [not null, default: 'Active']
+  alert_radius_km float [default: 5, note: 'Push notification broadcast radius']
+
+  poster_url varchar [note: 'Auto-generated shareable missing poster image (pet photo + details). Generated server-side via Canvas/Sharp.']
+
+  sighting_count integer [default: 0]
+  found_at timestamp [note: 'Null until status = Found. Triggers celebration notification.']
+  created_at timestamp
+
+  indexes {
+    owner_id
+    pet_id
+    status [note: 'Bulletin board: active missing reports']
+    (last_seen_lat, last_seen_lng) [note: 'Geo-radius query for push notification broadcast via PostGIS']
+    created_at [note: 'Recent reports first']
+  }
+}
+
+Table sightings {
+  _id varchar [primary key]
+  report_id varchar [not null, note: 'References missing_reports._id']
+  reporter_id varchar [not null, note: 'User who reported the sighting']
+  location_lat float [not null]
+  location_lng float [not null]
+  photo_url varchar [note: 'Optional photo of the sighted pet']
+  description text
+  created_at timestamp [not null]
+
+  indexes {
+    report_id [note: 'All sightings for a missing report — timeline view']
+    reporter_id
+    (location_lat, location_lng) [note: 'Map display of sightings']
+  }
+}
+
+Table found_reports {
+  _id varchar [primary key]
+  finder_id varchar [not null, note: 'User who found the stray']
+  species Species [not null]
+  description text [not null]
+  photo_url varchar
+  location_lat float [not null]
+  location_lng float [not null]
+  holding_situation varchar [note: 'E.g., "Keeping at home temporarily", "At local vet clinic", "Still roaming in area"']
+
+  matched_report_id varchar [note: 'Auto-matched or manually linked missing_reports._id. Null if no match.']
+  auto_match_score float [note: 'Confidence score from auto-match algorithm (species + breed tag + color + location proximity)']
+
+  status FoundReportStatus [not null, default: 'Open']
+  claimed_by varchar [note: 'Owner user _id who claimed the pet']
+  claimed_at timestamp
+  created_at timestamp
+
+  indexes {
+    finder_id
+    species [note: 'Auto-match filter by species']
+    status [note: 'Bulletin board: open found reports']
+    (location_lat, location_lng) [note: 'Geo-proximity matching with active missing reports']
+    created_at
+  }
+}
+
+
+// ==========================================
+// 9. MESSAGING (Module 8)
+// ==========================================
+
+Table threads {
+  _id varchar [primary key]
+  type ThreadType [not null, default: 'Direct']
+  participants json [not null, note: 'Embedded Array of user _ids. For direct: 2 users. For group: up to 50. Index this field.']
+
+  context_type ThreadContextType [note: 'What triggered this thread. Null for general/manual chats.']
+  context_id varchar [note: 'Polymorphic reference: match _id, booking _id, or order _id. Displayed as context card at top of chat.']
+
+  // Group chat fields (null for direct threads)
+  group_name varchar [note: 'Group chat name. Null for direct threads.']
+  group_photo_url varchar
+  group_admin_ids json [note: 'Embedded Array of user _ids. Group admin controls.']
+
+  last_message_preview varchar [note: 'Truncated last message text for inbox list view']
+  last_message_at timestamp
+
+  indexes {
+    participants [note: 'Multikey index — fast lookup of all threads for a user']
+    (participants) [unique, note: 'Prevents duplicate direct conversations between the same pair. Group threads exempt.']
+    last_message_at [note: 'Inbox sorted by most recent activity']
+  }
+}
+
+Table messages {
+  _id varchar [primary key]
+  thread_id varchar [not null]
+  sender_id varchar [not null]
+  type MessageType [not null, default: 'Text']
+  content text [note: 'Text body. For non-text types, this serves as caption/fallback.']
+
+  media_url varchar [note: 'Image/video/voice note URL. Uploaded to S3.']
+  location json [note: 'Embedded Object: { lat: float, lng: float, name: varchar }. For Location type messages.']
+  shared_entity json [note: 'Embedded Object: { type: (Product|Booking|Pet|Post), id: varchar, title: varchar, thumbnail_url: varchar }. For ProductCard/PlaydateCard types.']
+
+  read_by json [note: 'Embedded Array of { user_id: varchar, read_at: timestamp }. Enables read receipts (double tick).']
+  delivered_to json [note: 'Embedded Array of { user_id: varchar, delivered_at: timestamp }. Single tick.']
+
+  is_deleted boolean [default: false, note: 'Soft delete — shows "This message was deleted" placeholder']
+  created_at timestamp
+
+  indexes {
+    thread_id [note: 'Primary read path: all messages in a thread']
+    (thread_id, created_at) [note: 'Paginated message history, ordered chronologically']
+    sender_id
+  }
+}
+
+Table thread_settings {
+  _id varchar [primary key]
+  thread_id varchar [not null]
+  user_id varchar [not null]
+  is_muted boolean [default: false]
+  is_pinned boolean [default: false]
+  is_archived boolean [default: false]
+  unread_count integer [default: 0, note: 'Denormalized for fast inbox badge rendering']
+  last_read_at timestamp
+  created_at timestamp
+
+  indexes {
+    user_id [note: 'Inbox rendering: muted/pinned/archived threads for a user']
+    (thread_id, user_id) [unique, note: 'One settings record per user per thread']
+  }
+}
+
+
+// ==========================================
+// 10. SYSTEM & MODERATION (Modules 9, 10)
+// ==========================================
+
+Table notifications {
+  _id varchar [primary key]
+  recipient_id varchar [not null]
+  actor_id varchar [note: 'User who triggered the notification. Null for system notifications.']
+
+  type NotificationActionType [not null]
+  entity_id varchar [note: 'Polymorphic reference ID']
+  entity_type NotificationEntityType [not null, note: 'Companion to entity_id — identifies which collection to resolve']
+
+  title varchar [note: 'Rendered notification title: "Fluffy liked your post"']
+  body text [note: 'Notification body/detail text']
+  image_url varchar [note: 'Thumbnail for rich push notifications']
+
+  is_read boolean [default: false]
+  is_push_sent boolean [default: false, note: 'Flag to prevent duplicate push delivery']
+  created_at timestamp
+
+  indexes {
+    recipient_id [note: 'Notification feed for a user']
+    (recipient_id, is_read) [note: 'Fast unread count badge query']
+    (recipient_id, created_at) [note: 'Paginated notification feed, newest first']
+  }
+}
+
+Table reports {
+  _id varchar [primary key]
+  reporter_id varchar [not null]
+  target_type ReportTargetType [not null]
+  target_id varchar [not null, note: 'Polymorphic reference: user _id, post _id, message _id, or product _id']
+  reason ReportReason [not null]
+  description text [note: 'Free-text detail from reporter']
+  status ReportStatus [not null, default: 'Pending']
+
+  action_taken varchar [note: 'Summary of moderation action. Null while Pending.']
+  resolver_id varchar [note: 'Admin user _id who actioned this report. Null while Pending.']
+  resolved_at timestamp
+
+  created_at timestamp
+
+  indexes {
+    status [note: 'Admin dashboard: filter by Pending reports — priority queue']
+    reporter_id [note: 'Reports filed by a user — detect serial reporters']
+    target_id [note: 'All reports against a specific entity']
+    resolver_id
+    created_at
+  }
+}
+
+Table moderation_actions {
+  _id varchar [primary key]
+  moderator_id varchar [not null]
+  target_user_id varchar [not null]
+  action_type ModerationActionType [not null]
+  reason text [not null]
+  related_report_id varchar [note: 'Linked report that triggered this action. Null for proactive moderation.']
+  duration_days integer [note: 'For Suspend action: number of days. Null = permanent. Null for other action types.']
+  expires_at timestamp [note: 'For Suspend: when the suspension lifts. Null for permanent bans.']
+  created_at timestamp
+
+  indexes {
+    target_user_id [note: 'Moderation history for a user — escalation review']
+    moderator_id [note: 'Audit: actions taken by a specific moderator']
+    action_type
+    created_at
+  }
+}
+
+Table audit_logs {
+  _id varchar [primary key, note: 'APPEND-ONLY table. No updates or deletes.']
+  actor_id varchar [not null, note: 'Admin/moderator user _id']
+  action varchar [not null, note: 'Human-readable action string: "ban_user", "approve_verification", "remove_post", etc.']
+  target_type varchar [not null, note: 'Entity type affected']
+  target_id varchar [not null, note: 'Entity _id affected']
+  metadata json [note: 'Embedded Object: arbitrary key-value context. E.g., { reason: "spam", previous_status: "active" }']
+  ip_address varchar
+  timestamp timestamp [not null]
+
+  indexes {
+    actor_id [note: 'All actions by a specific admin']
+    target_id [note: 'All actions affecting a specific entity']
+    timestamp [note: 'Chronological audit trail']
+    action [note: 'Filter by action type']
+  }
+}
+
+Table feature_flags {
+  _id varchar [primary key]
+  key varchar [not null, unique, note: 'Feature flag key: "breeding_mode", "marketplace_c2c", "emergency_vet", etc.']
+  description text
+  is_enabled boolean [default: false]
+  enabled_for_roles json [note: 'Embedded Array of role strings. Empty = applies to all roles when enabled.']
+  enabled_for_regions json [note: 'Embedded Array of region codes. E.g., ["EG", "SA"]. Empty = all regions. Important: breeding mode gated per region.']
+  enabled_for_user_ids json [note: 'Embedded Array of user _ids. For beta testing / gradual rollout.']
+  rollout_percentage integer [note: '0–100. For percentage-based rollouts. Null = not used.']
+  updated_by varchar [note: 'Admin user _id who last changed this flag']
+  updated_at timestamp
+  created_at timestamp
+
+  indexes {
+    key [unique, note: 'Fast lookup by feature key']
+    is_enabled
+  }
+}
+
+Table blocked_keywords {
+  _id varchar [primary key]
+  keyword varchar [not null, unique, note: 'Blocked word or phrase. Matched against chat messages and post content.']
+  category varchar [note: 'E.g., "profanity", "spam", "external_contact". For organized management.']
+  is_active boolean [default: true]
+  created_at timestamp
+
+  indexes {
+    is_active [note: 'Active keyword list loaded into filtering pipeline']
+  }
+}
+
+
+// ==========================================
+// RELATIONSHIPS (FOREIGN KEYS)
+// ==========================================
+
+// --- Users & Auth ---
+Ref: refresh_tokens.user_id > users._id
+Ref: verification_requests.user_id > users._id
+Ref: verification_requests.reviewed_by > users._id
+
+// --- Pets ---
+Ref: pets.owner_id > users._id
+
+// --- Matchmaking ---
+Ref: swipes.swiper_pet_id > pets._id
+Ref: swipes.swiped_pet_id > pets._id
+Ref: matches.pet_a_id > pets._id
+Ref: matches.pet_b_id > pets._id
+Ref: matches.thread_id > threads._id
+Ref: playdates.match_id > matches._id
+Ref: playdates.proposed_by > users._id
+Ref: breeding_inquiries.match_id > matches._id
+Ref: breeding_inquiries.inquirer_id > users._id
+
+// --- Marketplace ---
+Ref: products.seller_id > users._id
+Ref: orders.buyer_id > users._id
+Ref: product_subscriptions.buyer_id > users._id
+Ref: product_subscriptions.product_id > products._id
+Ref: product_reviews.product_id > products._id
+Ref: product_reviews.reviewer_id > users._id
+Ref: product_reviews.order_id > orders._id
+Ref: seller_reviews.seller_id > users._id
+Ref: seller_reviews.reviewer_id > users._id
+Ref: seller_reviews.order_id > orders._id
+
+// --- Services & Booking ---
+Ref: service_providers.user_id > users._id
+Ref: service_listings.provider_id > service_providers._id
+Ref: bookings.owner_id > users._id
+Ref: bookings.provider_id > service_providers._id
+Ref: bookings.service_listing_id > service_listings._id
+Ref: bookings.pet_id > pets._id
+Ref: provider_availability.provider_id > service_providers._id
+Ref: booking_reviews.booking_id > bookings._id
+Ref: booking_reviews.provider_id > service_providers._id
+Ref: booking_reviews.reviewer_id > users._id
+Ref: walk_tracking.booking_id > bookings._id
+Ref: walk_tracking.provider_id > service_providers._id
+Ref: walk_tracking.pet_id > pets._id
+
+// --- Health & Records ---
+Ref: vet_visits.pet_id > pets._id
+Ref: vaccinations.pet_id > pets._id
+Ref: vaccinations.verified_by > users._id
+Ref: medications.pet_id > pets._id
+Ref: medication_doses.medication_id > medications._id
+Ref: medication_doses.pet_id > pets._id
+Ref: weight_entries.pet_id > pets._id
+Ref: health_conditions.pet_id > pets._id
+Ref: health_access_links.pet_id > pets._id
+Ref: health_access_links.owner_id > users._id
+
+// --- Social Feed ---
+Ref: posts.author_id > users._id
+Ref: posts.pet_id > pets._id
+Ref: stories.author_id > users._id
+Ref: comments.post_id > posts._id
+Ref: comments.author_id > users._id
+Ref: comments.parent_comment_id - comments._id
+Ref: post_likes.user_id > users._id
+Ref: post_likes.post_id > posts._id
+Ref: post_saves.user_id > users._id
+Ref: post_saves.post_id > posts._id
+Ref: communities.admin_ids > users._id
+Ref: community_members.community_id > communities._id
+Ref: community_members.user_id > users._id
+Ref: community_posts.community_id > communities._id
+Ref: community_posts.author_id > users._id
+Ref: challenges.winner_ids > users._id
+Ref: challenge_submissions.challenge_id > challenges._id
+Ref: challenge_submissions.user_id > users._id
+Ref: challenge_submissions.pet_id > pets._id
+Ref: follows.follower_id > users._id
+Ref: follows.following_id > users._id
+Ref: blocks.blocker_id > users._id
+Ref: blocks.blocked_id > users._id
+
+// --- Lost & Found ---
+Ref: missing_reports.pet_id > pets._id
+Ref: missing_reports.owner_id > users._id
+Ref: sightings.report_id > missing_reports._id
+Ref: sightings.reporter_id > users._id
+Ref: found_reports.finder_id > users._id
+Ref: found_reports.matched_report_id > missing_reports._id
+Ref: found_reports.claimed_by > users._id
+
+// --- Messaging ---
+Ref: messages.thread_id > threads._id
+Ref: messages.sender_id > users._id
+Ref: thread_settings.thread_id > threads._id
+Ref: thread_settings.user_id > users._id
+
+// --- System & Moderation ---
+Ref: notifications.recipient_id > users._id
+Ref: notifications.actor_id > users._id
+Ref: reports.reporter_id > users._id
+Ref: reports.resolver_id > users._id
+Ref: moderation_actions.moderator_id > users._id
+Ref: moderation_actions.target_user_id > users._id
+Ref: moderation_actions.related_report_id > reports._id
+Ref: audit_logs.actor_id > users._id
+Ref: feature_flags.updated_by > users._id

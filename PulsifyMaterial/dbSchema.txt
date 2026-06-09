@@ -1,0 +1,458 @@
+// ==========================================
+// ENUMS (Visually Rendered Blocks)
+// ==========================================
+Enum UserTier {
+  Free
+  Premium
+}
+
+Enum TrackStatus {
+  Processing
+  Finished
+  Failed
+}
+
+Enum TrackVisibility {
+  Public
+  Private
+}
+
+Enum PlaybackState {
+  Playable
+  Preview
+  Blocked
+}
+
+Enum NotificationActionType {
+  LIKE
+  REPOST
+  COMMENT
+  FOLLOW
+  MESSAGE
+}
+
+Enum NotificationEntityType {
+  Track
+  Comment
+  Follow
+  Playlist
+  Message
+}
+
+Enum ReportEntityType {
+  Track
+  User
+  Comment
+}
+
+Enum ReportReason {
+  Copyright
+  InappropriateContent
+  Spam
+  HateSpeech
+  Other
+}
+
+Enum ReportStatus {
+  Pending
+  Resolved
+  Dismissed
+}
+
+Enum SubscriptionPlan {
+  Free
+  Artist
+  ArtistPro
+}
+
+Enum SubscriptionStatus {
+  Active
+  Cancelled
+  Past_Due
+  Trialing
+}
+
+// ==========================================
+// 1. USERS & PROFILES
+// ==========================================
+Table users {
+  _id varchar [primary key, note: 'MongoDB ObjectId']
+  email varchar [unique]
+  password varchar [note: 'Hashed']
+  username varchar [unique]
+  display_name varchar
+  bio text
+  location varchar
+
+  can_upload boolean [default: false, note: 'Replaces role enum. True = Artist-level upload access granted. Actual quota governed by plan_limits.']
+
+  tier UserTier [note: 'Denormalized display field. Source of truth is subscriptions.plan.']
+  
+  is_private boolean [default: false]
+  is_verified boolean [default: false]
+  is_suspended boolean [default: false]
+  avatar_url varchar
+  cover_url varchar
+  favorite_genres json [note: 'Embedded Array of strings. Index this field if filtering/searching users by genre.']
+  social_links json [note: 'Embedded Object: { instagram: varchar, twitter: varchar, website: varchar }. Module 2: External social profile links.']
+  device_tokens json [note: 'Embedded Array for Push Notifications (Module 10)']
+  followers_count integer [default: 0]
+  following_count integer [default: 0]
+  track_count integer [default: 0]
+
+  playlist_count integer [default: 0, note: 'Display only — do NOT use for paywall enforcement. Race-condition risk. Enforce limit via app-layer count query + transaction.']
+
+  upload_duration_used_seconds bigint [default: 0, note: 'Artist plan: enforce 3-hour (10,800s) total upload cap at app layer. ArtistPro has no cap (plan_limits.upload_duration_limit_seconds = NULL). Increment on upload, decrement on delete.']
+
+  storage_used_bytes bigint [default: 0, note: 'Admin/infra cost tracking only — NOT used for plan enforcement. Artist quota is duration-based.']
+
+  created_at timestamp
+}
+
+// ==========================================
+// 1b. AUTH — Refresh Tokens
+// ==========================================
+Table refresh_tokens {
+  _id varchar [primary key]
+  user_id varchar [not null]
+  token_hash varchar [not null, note: 'Store only the hashed token, never plaintext']
+  expires_at timestamp [not null]
+  is_revoked boolean [default: false]
+  created_at timestamp
+
+  indexes {
+    user_id
+    token_hash
+  }
+}
+
+// ==========================================
+// 2. TRACKS & AUDIO
+// ==========================================
+Table tracks {
+  _id varchar [primary key]
+  artist_id varchar [not null]
+  title varchar
+  description text
+  genre varchar
+  tags json [note: 'Embedded Array of strings']
+  audio_url varchar
+  artwork_url varchar [note: 'Track cover photo']
+  duration integer [note: 'Track duration in seconds']
+  waveform json [note: 'Embedded Array of audio peaks']
+  release_date timestamp [note: 'Artist-declared release date. Distinct from created_at (upload time) — an artist may upload before release or backfill older work.']
+  
+  status TrackStatus [note: 'upload/transcode pipeline state only']
+  visibility TrackVisibility [note: 'artist-controlled discoverability']
+  playback_state PlaybackState [not null, default: 'Playable', note: 'Orthogonal to status and visibility. Blocked = region lock, copyright, or tier restriction. Preview = partial stream for Free tier.']
+
+  is_hidden boolean [default: false, note: 'Admin moderation flag']
+  play_count integer [default: 0]
+  like_count integer [default: 0]
+  repost_count integer [default: 0]
+  comment_count integer [default: 0]
+
+  trending_score float [default: 0, note: 'Module 8: Materialized engagement velocity score. Recalculated by background job from recent plays, likes, reposts. Index this field for chart queries.']
+  trending_score_updated_at timestamp [note: 'Timestamp of last trending_score recalculation. Used to detect stale scores.']
+
+  created_at timestamp
+
+  indexes {
+    artist_id
+    trending_score [note: 'Enables fast ORDER BY trending_score DESC for charts']
+    genre
+  }
+}
+
+// ==========================================
+// 3. PLAYLISTS / SETS
+// ==========================================
+Table playlists {
+  _id varchar [primary key]
+  creator_id varchar [not null]
+  title varchar
+  description text
+  is_private boolean [default: false]
+  secret_token varchar [note: 'For sharing private playlists — Module 7']
+  created_at timestamp
+  updated_at timestamp
+}
+
+Table playlist_tracks {
+  playlist_id varchar [not null]
+  track_id varchar [not null]
+
+  position integer [not null, note: 'Module 7: Drag-and-drop order. Use integer gaps (e.g. 1000, 2000) to minimise rewrite cost on reorder. Rebalance when gaps are exhausted.']
+
+  added_at timestamp
+
+  indexes {
+    (playlist_id, position) [note: 'Compound index for efficient ordered fetch of all tracks in a playlist']
+  }
+}
+
+// ==========================================
+// 4. SOCIAL GRAPH
+// ==========================================
+Table follows {
+  _id varchar [primary key]
+  follower_id varchar [not null]
+  following_id varchar [not null]
+  created_at timestamp
+
+  indexes {
+    follower_id [note: '"Who is user X following?" query path']
+    following_id [note: '"Who follows user X?" query path']
+    (follower_id, following_id) [unique, note: 'Prevents duplicate follows']
+  }
+}
+
+Table blocks {
+  _id varchar [primary key]
+  blocker_id varchar [not null]
+  blocked_id varchar [not null]
+  created_at timestamp
+
+  indexes {
+    blocker_id
+    (blocker_id, blocked_id) [unique, note: 'Prevents duplicate blocks']
+  }
+}
+
+// ==========================================
+// 5. ENGAGEMENT
+// ==========================================
+Table likes {
+  _id varchar [primary key]
+  user_id varchar [not null]
+  track_id varchar [not null]
+  created_at timestamp
+
+  indexes {
+    user_id [note: '"All tracks liked by user X" query path']
+    track_id [note: '"All users who liked track Y" — Module 6 Engagement Lists']
+    (user_id, track_id) [unique, note: 'Prevents duplicate likes']
+  }
+}
+
+Table reposts {
+  _id varchar [primary key]
+  user_id varchar [not null]
+  track_id varchar [not null]
+  created_at timestamp
+
+  indexes {
+    user_id
+    track_id [note: '"All users who reposted track Y" — Module 6 Engagement Lists']
+    (user_id, track_id) [unique, note: 'Prevents duplicate reposts']
+  }
+}
+
+Table play_history {
+  _id varchar [primary key]
+  user_id varchar [not null]
+  track_id varchar [not null]
+
+  duration_played_ms bigint [note: 'bigint — integer overflows at ~35 min. bigint supports tracks of any practical length.']
+
+  is_completed boolean [note: 'True if duration_played >= 90% of track duration']
+  played_at timestamp
+
+  indexes {
+    user_id [note: 'Module 5: Recently Played / Listening History for a user']
+    track_id [note: 'Module 8: Play count aggregation per track for trending score']
+    (user_id, played_at) [note: 'Efficient paginated history fetch, newest first']
+  }
+}
+
+Table comments {
+  _id varchar [primary key]
+  user_id varchar [not null]
+  track_id varchar [not null]
+  text text
+  timestamp_ms integer [note: 'Specific millisecond position in audio waveform — Module 6']
+
+  reply_to_id varchar [note: 'Self-reference for nested replies. ENFORCE MAX_REPLY_DEPTH=2 at app layer to prevent expensive recursive fetches.']
+
+  created_at timestamp
+
+  indexes {
+    track_id [note: 'Primary read path: all comments on a track, ordered by timestamp_ms']
+    (track_id, timestamp_ms)
+  }
+}
+
+// ==========================================
+// 6. MESSAGING
+// ==========================================
+Table conversations {
+  _id varchar [primary key]
+
+  participants json [not null, note: 'Embedded Array of user _ids. Index this field. Replaces the old participant1_id / participant2_id pattern.']
+  last_message_at timestamp
+
+  indexes {
+    participants [note: 'Multikey index — enables fast lookup of all conversations for a user']
+    (participants) [unique, note: 'Prevents duplicate conversations between the same two users']
+  }
+}
+
+Table messages {
+  _id varchar [primary key]
+  conversation_id varchar [not null]
+  sender_id varchar [not null]
+  text text
+
+  shared_entity json [note: 'Embedded Object: { type: Enum(Track, Playlist, User), id: varchar }. Nullable. Module 9: In-Chat Previews.']
+
+  is_read boolean [default: false]
+  created_at timestamp
+
+  indexes {
+    conversation_id [note: 'Primary read path: all messages in a conversation']
+    (conversation_id, created_at)
+  }
+}
+
+// ==========================================
+// 7. SYSTEM & MODERATION
+// ==========================================
+Table notifications {
+  _id varchar [primary key]
+  recipient_id varchar [not null]
+  actor_id varchar [not null]
+  
+  type NotificationActionType
+  entity_id varchar [note: 'Polymorphic reference ID']
+  entity_type NotificationEntityType [not null, note: 'companion to entity_id, identifies which collection to resolve']
+  
+  is_read boolean [default: false]
+  created_at timestamp
+
+  indexes {
+    recipient_id
+    (recipient_id, is_read) [note: 'Fast unread count query — Module 10']
+  }
+}
+
+Table reports {
+  _id varchar [primary key]
+  reporter_id varchar [not null]
+  reported_entity_id varchar [not null]
+  
+  entity_type ReportEntityType
+  reason ReportReason
+  status ReportStatus
+
+  resolver_id varchar [note: 'Admin user _id who actioned this report. Null while Pending. Required for Module 11 audit trail.']
+  resolved_at timestamp [note: 'Timestamp of resolution. Null while Pending.']
+
+  created_at timestamp
+
+  indexes {
+    status [note: 'Admin dashboard: filter by Pending reports']
+    reporter_id
+    resolver_id
+  }
+}
+
+// ==========================================
+// 8. SUBSCRIPTIONS
+// ==========================================
+Table subscriptions {
+  _id varchar [primary key]
+  user_id varchar [not null, unique, note: 'One active subscription per user']
+
+  plan SubscriptionPlan
+  status SubscriptionStatus
+  
+  stripe_customer_id varchar [note: 'Stripe Customer object ID']
+  stripe_subscription_id varchar [note: 'Stripe Subscription object ID']
+  current_period_start timestamp
+  current_period_end timestamp
+  cancel_at_period_end boolean [default: false, note: 'True if user cancelled but billing period has not expired yet']
+  created_at timestamp
+  updated_at timestamp
+
+  indexes {
+    user_id [unique]
+    stripe_customer_id
+  }
+}
+
+// ==========================================
+// 9. PLAN LIMITS (NEW — v4)
+// ==========================================
+Table plan_limits {
+  plan SubscriptionPlan [primary key, note: 'matches subscriptions.plan']
+
+  can_upload boolean [not null, note: 'Free = false. Artist = true. ArtistPro = true.']
+  upload_duration_limit_seconds integer [note: 'NULL = unlimited. Free = 0. Artist = 10800 (3 hrs). ArtistPro = NULL.']
+
+  distributed_tracks_per_month integer [note: 'NULL = unlimited. Free = 0. Artist = 2. ArtistPro = NULL.']
+  replaceable_tracks_per_month integer [note: 'NULL = unlimited. Free = 0. Artist = 3. ArtistPro = NULL.']
+
+  is_ad_free boolean [default: false, note: 'Module 12: ad-free perk. ArtistPro = true.']
+  can_offline_listen boolean [default: false, note: 'Module 12: mock offline/download perk. ArtistPro = true.']
+
+  playlist_limit integer [note: 'NULL = unlimited. Free = 2. Artist = NULL. ArtistPro = NULL.']
+}
+
+// ==========================================
+// 10. MONTHLY ARTIST USAGE (NEW — v4)
+// ==========================================
+Table monthly_artist_usage {
+  _id varchar [primary key]
+  user_id varchar [not null]
+
+  period_start timestamp [not null, note: 'Start of billing period. Align with subscriptions.current_period_start.']
+  period_end timestamp [not null, note: 'End of billing period. Align with subscriptions.current_period_end.']
+
+  period_distributed_used integer [default: 0, note: 'Distributed/monetized tracks used this period. Artist limit = 2. Reject if at limit.']
+  period_replaceable_used integer [default: 0, note: 'Track replacements used this period. Artist limit = 3. Reject if at limit.']
+
+  created_at timestamp
+  updated_at timestamp
+
+  indexes {
+    user_id
+    (user_id, period_start) [unique, note: 'One usage row per user per billing period']
+  }
+}
+
+// ==========================================
+// RELATIONSHIPS (FOREIGN KEYS)
+// ==========================================
+Ref: tracks.artist_id > users._id
+Ref: playlists.creator_id > users._id
+Ref: playlist_tracks.playlist_id > playlists._id
+Ref: playlist_tracks.track_id > tracks._id
+
+Ref: follows.follower_id > users._id
+Ref: follows.following_id > users._id
+Ref: blocks.blocker_id > users._id
+Ref: blocks.blocked_id > users._id
+
+Ref: likes.user_id > users._id
+Ref: likes.track_id > tracks._id
+Ref: reposts.user_id > users._id
+Ref: reposts.track_id > tracks._id
+Ref: play_history.user_id > users._id
+Ref: play_history.track_id > tracks._id
+
+Ref: comments.user_id > users._id
+Ref: comments.track_id > tracks._id
+Ref: comments.reply_to_id - comments._id
+
+Ref: messages.conversation_id > conversations._id
+Ref: messages.sender_id > users._id
+
+Ref: notifications.recipient_id > users._id
+Ref: notifications.actor_id > users._id
+
+Ref: reports.reporter_id > users._id
+Ref: reports.resolver_id > users._id
+
+Ref: refresh_tokens.user_id > users._id
+Ref: subscriptions.user_id > users._id
+Ref: monthly_artist_usage.user_id > users._id

@@ -1,0 +1,33 @@
+# Walkthrough: Backend Foundations & Supabase Auth Setup
+
+## Changes Made
+
+We have successfully established the foundational configuration for backend data validation and third-party database interaction. The changes were across three main areas:
+
+1. **Global Validation Pipeline**
+   - **Created** `ZodValidationPipe` (`src/common/pipes/zod-validation.pipe.ts`).
+   - This pipe intelligently parses incoming HTTP bodies, queries, and parameters against predefined Zod DTO schemas.
+   - It intercepts Zod validation errors and maps them to a structured `BadRequestException` format, returning an intuitive array of field-specific error messages.
+
+2. **Supabase Database & Auth Service**
+   - **Created** `SupabaseService` (`src/supabase/supabase.service.ts`) using the `@supabase/supabase-js` client.
+   - **Created** `SupabaseModule` (`src/supabase/supabase.module.ts`), registering it as a `@Global()` module so it can be seamlessly injected into any other service across the application without repeated imports.
+   - Initialized the Supabase client using the `.env` credentials (`SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`).
+
+3. **Authentication Module Integration**
+   - **Updated** `AuthService` (`src/auth/auth.service.ts`) to use the newly created `SupabaseService` for handling actual authentication logic.
+   - Implemented `signUp` and `signInWithPassword` methods, ensuring that additional metadata (`display_name`, `account_type`, `phone`) is passed down correctly to Supabase's `raw_user_meta_data`.
+   - **Updated** `AuthController` (`src/auth/auth.controller.ts`) by wrapping the `signup` and `login` endpoints with the `ZodValidationPipe` to strictly validate the payload against `SignupSchema` and `LoginSchema`. Added foundational `@nestjs/swagger` decorators for the future API docs.
+
+4. **Linting and Bug Fixes**
+   - Replaced untyped `any` signatures across filters (`HttpExceptionFilter`) and pipes (`ZodValidationPipe`) with proper TypeScript types (`unknown`, `Response`, `Record<string, unknown>`).
+   - Ran standard NestJS linting (`npm run lint`), which completed cleanly with 0 errors.
+
+## What Was Tested
+
+- Typescript linting and compilation was verified via the NestJS CLI built-in lint checks.
+- Confirmed that the Supabase CLI pushed all 7 `supabase/migrations/` to the connected remote project `jizlcbvievtkvgsjumkp`.
+
+## Next Steps
+
+We are now ready to expand to the other functional modules outlined in our implementation plan, securely leveraging the Supabase integration and strictly validating requests.

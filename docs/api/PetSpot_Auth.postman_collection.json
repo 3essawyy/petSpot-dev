@@ -1,0 +1,532 @@
+{
+  "info": {
+    "name": "🐾 PetSpot — Auth Module",
+    "description": "## PetSpot Auth API\n\nAll requests go to `{{baseUrl}}/auth`.\n\n**Base URL:** `http://localhost:3000/api/v1`\n\n**Auth:** Use `POST /auth/login` first. The test script auto-saves the `access_token` and `refresh_token` to your environment.\n\n**Response envelope:**\n- Success: `{ status: 'success', data: { ... } }`\n- Error: `{ status: 'error', code: string, message: string }`",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:3000/api/v1", "type": "string" }
+  ],
+  "item": [
+    {
+      "name": "01 — Signup",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"johndoe@example.com\",\n  \"password\": \"SecurePass1\",\n  \"display_name\": \"John Doe\",\n  \"account_type\": \"pet_owner\",\n  \"phone\": \"+201234567890\"\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/auth/signup",
+          "host": ["{{baseUrl}}"],
+          "path": ["auth", "signup"]
+        },
+        "description": "## POST /auth/signup\n\n**Auth:** None required\n\nCreates a new user account. Supabase sends a verification email automatically. The profile row is also upserted (safety net for DB trigger).\n\n### Request Body\n\n| Field | Type | Required | Constraints | Example |\n|-------|------|:--------:|-------------|---------|\n| `email` | string | ✅ | Valid email | johndoe@example.com |\n| `password` | string | ✅ | Min 8, 1 upper, 1 digit | SecurePass1 |\n| `display_name` | string | ✅ | 2–50 chars | John Doe |\n| `account_type` | enum | ✅ | pet_owner / service_provider / vendor | pet_owner |\n| `phone` | string | ❌ | +20XXXXXXXXXX (Egyptian) | +201234567890 |\n\n### Expected Responses\n- **201 Created** — user created, verification email sent\n- **400 Bad Request** — validation failed\n- **409 Conflict** — email already registered"
+      },
+      "response": [
+        {
+          "name": "201 Created",
+          "status": "Created",
+          "code": 201,
+          "_postman_previewlanguage": "json",
+          "header": [{ "key": "Content-Type", "value": "application/json" }],
+          "cookie": [],
+          "body": "{\n  \"status\": \"success\",\n  \"data\": {\n    \"user\": {\n      \"id\": \"550e8400-e29b-41d4-a716-446655440000\",\n      \"email\": \"johndoe@example.com\",\n      \"display_name\": \"John Doe\"\n    },\n    \"message\": \"Verification email sent. Please check your inbox.\"\n  }\n}"
+        },
+        {
+          "name": "400 Validation Error",
+          "status": "Bad Request",
+          "code": 400,
+          "_postman_previewlanguage": "json",
+          "header": [{ "key": "Content-Type", "value": "application/json" }],
+          "cookie": [],
+          "body": "{\n  \"status\": \"error\",\n  \"code\": \"HTTP_EXCEPTION\",\n  \"message\": \"Validation failed\",\n  \"details\": [\n    { \"field\": \"email\", \"message\": \"Must be a valid email address\" }\n  ]\n}"
+        },
+        {
+          "name": "409 Email Already Exists",
+          "status": "Conflict",
+          "code": 409,
+          "_postman_previewlanguage": "json",
+          "header": [{ "key": "Content-Type", "value": "application/json" }],
+          "cookie": [],
+          "body": "{\n  \"status\": \"error\",\n  \"code\": \"HTTP_EXCEPTION\",\n  \"message\": \"EMAIL_ALREADY_EXISTS\"\n}"
+        }
+      ]
+    },
+    {
+      "name": "02 — Login",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "if (pm.response.code === 200) {",
+              "  const body = pm.response.json();",
+              "  const data = body.data ?? body;",
+              "  if (data.access_token) {",
+              "    pm.environment.set('accessToken', data.access_token);",
+              "    pm.environment.set('refreshToken', data.refresh_token);",
+              "    pm.environment.set('userId', data.user?.id);",
+              "    console.log('✅ Tokens saved to environment');",
+              "  }",
+              "}"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"johndoe@example.com\",\n  \"password\": \"SecurePass1\"\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/auth/login",
+          "host": ["{{baseUrl}}"],
+          "path": ["auth", "login"]
+        },
+        "description": "## POST /auth/login\n\n**Auth:** None required\n\nReturns an `access_token` (~1 hour) and `refresh_token` (7 days). The test script auto-saves both to the Postman environment.\n\n### Request Body\n\n| Field | Type | Required |\n|-------|------|:--------:|\n| `email` | string | ✅ |\n| `password` | string | ✅ |\n\n### Expected Responses\n- **200 OK** — returns tokens + user info\n- **401** — invalid credentials\n- **403** — account suspended or deleted"
+      },
+      "response": [
+        {
+          "name": "200 OK",
+          "status": "OK",
+          "code": 200,
+          "_postman_previewlanguage": "json",
+          "header": [{ "key": "Content-Type", "value": "application/json" }],
+          "cookie": [],
+          "body": "{\n  \"status\": \"success\",\n  \"data\": {\n    \"access_token\": \"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...\",\n    \"refresh_token\": \"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...\",\n    \"expires_at\": 1718100000,\n    \"user\": {\n      \"id\": \"550e8400-e29b-41d4-a716-446655440000\",\n      \"email\": \"johndoe@example.com\",\n      \"display_name\": \"John Doe\",\n      \"roles\": [\"owner\"],\n      \"account_type\": \"pet_owner\"\n    }\n  }\n}"
+        },
+        {
+          "name": "401 Invalid Credentials",
+          "status": "Unauthorized",
+          "code": 401,
+          "_postman_previewlanguage": "json",
+          "header": [{ "key": "Content-Type", "value": "application/json" }],
+          "cookie": [],
+          "body": "{\n  \"status\": \"error\",\n  \"code\": \"HTTP_EXCEPTION\",\n  \"message\": \"INVALID_CREDENTIALS\"\n}"
+        },
+        {
+          "name": "403 Account Suspended",
+          "status": "Forbidden",
+          "code": 403,
+          "_postman_previewlanguage": "json",
+          "header": [{ "key": "Content-Type", "value": "application/json" }],
+          "cookie": [],
+          "body": "{\n  \"status\": \"error\",\n  \"code\": \"HTTP_EXCEPTION\",\n  \"message\": \"ACCOUNT_SUSPENDED\"\n}"
+        }
+      ]
+    },
+    {
+      "name": "03 — Refresh Token",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "if (pm.response.code === 200) {",
+              "  const body = pm.response.json();",
+              "  const data = body.data ?? body;",
+              "  pm.environment.set('accessToken', data.access_token);",
+              "  pm.environment.set('refreshToken', data.refresh_token);",
+              "  console.log('✅ Tokens rotated');",
+              "}"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"refresh_token\": \"{{refreshToken}}\"\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/auth/refresh",
+          "host": ["{{baseUrl}}"],
+          "path": ["auth", "refresh"]
+        },
+        "description": "## POST /auth/refresh\n\n**Auth:** None (uses refresh_token in body)\n\nExchanges a valid refresh_token for a new access_token + refresh_token pair. **Discard the old tokens after calling this** — Supabase rotates refresh tokens.\n\n### Expected Responses\n- **200 OK** — new tokens\n- **401** — invalid or expired refresh token"
+      },
+      "response": [
+        {
+          "name": "200 OK",
+          "status": "OK",
+          "code": 200,
+          "_postman_previewlanguage": "json",
+          "header": [{ "key": "Content-Type", "value": "application/json" }],
+          "cookie": [],
+          "body": "{\n  \"status\": \"success\",\n  \"data\": {\n    \"access_token\": \"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...(new)\",\n    \"refresh_token\": \"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...(new)\",\n    \"expires_at\": 1718200000\n  }\n}"
+        }
+      ]
+    },
+    {
+      "name": "04 — Forgot Password",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"johndoe@example.com\"\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/auth/forgot-password",
+          "host": ["{{baseUrl}}"],
+          "path": ["auth", "forgot-password"]
+        },
+        "description": "## POST /auth/forgot-password\n\n**Auth:** None\n\nAlways returns 200 regardless of whether the email exists (anti-enumeration). The reset link is valid for 1 hour."
+      },
+      "response": [
+        {
+          "name": "200 OK (always)",
+          "status": "OK",
+          "code": 200,
+          "_postman_previewlanguage": "json",
+          "header": [{ "key": "Content-Type", "value": "application/json" }],
+          "cookie": [],
+          "body": "{\n  \"status\": \"success\",\n  \"data\": { \"message\": \"Reset email sent if account exists\" }\n}"
+        }
+      ]
+    },
+    {
+      "name": "05 — Reset Password",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"access_token\": \"<paste access_token from reset email link fragment>\",\n  \"new_password\": \"NewSecurePass2\"\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/auth/reset-password",
+          "host": ["{{baseUrl}}"],
+          "path": ["auth", "reset-password"]
+        },
+        "description": "## POST /auth/reset-password\n\n**Auth:** None (uses one-time token)\n\nExtract the `access_token` from the Supabase reset email URL fragment (`#access_token=...`) and send it here.\n\n### Expected Responses\n- **200 OK** — password updated\n- **401** — invalid or expired token"
+      },
+      "response": [
+        {
+          "name": "200 OK",
+          "status": "OK",
+          "code": 200,
+          "_postman_previewlanguage": "json",
+          "header": [{ "key": "Content-Type", "value": "application/json" }],
+          "cookie": [],
+          "body": "{\n  \"status\": \"success\",\n  \"data\": { \"message\": \"Password updated successfully\" }\n}"
+        }
+      ]
+    },
+    {
+      "name": "06 — Verify Email",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"token\": \"<token_hash from Supabase verification email link>\",\n  \"type\": \"email\"\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/auth/verify-email",
+          "host": ["{{baseUrl}}"],
+          "path": ["auth", "verify-email"]
+        },
+        "description": "## POST /auth/verify-email\n\n**Auth:** None\n\nExtract the `token_hash` query param from the Supabase verification email link. Send it as `token` here."
+      },
+      "response": [
+        {
+          "name": "200 OK",
+          "status": "OK",
+          "code": 200,
+          "_postman_previewlanguage": "json",
+          "header": [{ "key": "Content-Type", "value": "application/json" }],
+          "cookie": [],
+          "body": "{\n  \"status\": \"success\",\n  \"data\": { \"message\": \"Email verified successfully\" }\n}"
+        }
+      ]
+    },
+    {
+      "name": "07 — Get My Profile (GET /me)",
+      "request": {
+        "method": "GET",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{accessToken}}" }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/auth/me",
+          "host": ["{{baseUrl}}"],
+          "path": ["auth", "me"]
+        },
+        "description": "## GET /auth/me\n\n**Auth:** Required — `Authorization: Bearer <accessToken>`\n\nReturns the full profile row for the currently authenticated user."
+      },
+      "response": [
+        {
+          "name": "200 OK",
+          "status": "OK",
+          "code": 200,
+          "_postman_previewlanguage": "json",
+          "header": [{ "key": "Content-Type", "value": "application/json" }],
+          "cookie": [],
+          "body": "{\n  \"status\": \"success\",\n  \"data\": {\n    \"id\": \"550e8400-e29b-41d4-a716-446655440000\",\n    \"display_name\": \"John Doe\",\n    \"bio\": \"Dog lover from Cairo\",\n    \"avatar_url\": null,\n    \"account_type\": \"pet_owner\",\n    \"roles\": [\"owner\"],\n    \"phone\": null,\n    \"location_city\": null,\n    \"is_verified\": false,\n    \"is_active\": true,\n    \"is_suspended\": false,\n    \"pet_count\": 0,\n    \"follower_count\": 0,\n    \"following_count\": 0,\n    \"notification_preferences\": null,\n    \"created_at\": \"2026-06-10T18:00:00.000Z\",\n    \"last_login_at\": \"2026-06-10T19:00:00.000Z\"\n  }\n}"
+        },
+        {
+          "name": "401 Unauthorized",
+          "status": "Unauthorized",
+          "code": 401,
+          "_postman_previewlanguage": "json",
+          "header": [{ "key": "Content-Type", "value": "application/json" }],
+          "cookie": [],
+          "body": "{\n  \"status\": \"error\",\n  \"code\": \"HTTP_EXCEPTION\",\n  \"message\": \"Invalid or expired token\"\n}"
+        }
+      ]
+    },
+    {
+      "name": "08 — Update My Profile (PATCH /me)",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "Authorization", "value": "Bearer {{accessToken}}" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"display_name\": \"Johnny D\",\n  \"bio\": \"Passionate dog owner from Cairo 🐕\",\n  \"location_city\": \"Cairo\",\n  \"notification_preferences\": {\n    \"push\": true,\n    \"email\": true,\n    \"sms\": false\n  }\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/auth/me",
+          "host": ["{{baseUrl}}"],
+          "path": ["auth", "me"]
+        },
+        "description": "## PATCH /auth/me\n\n**Auth:** Required\n\nPartially updates the user profile. At least one field must be provided. All fields are optional.\n\n| Field | Type | Max |\n|-------|------|-----|\n| display_name | string | 50 |\n| bio | string | 500 |\n| avatar_url | URL string | — |\n| location_city | string | 100 |\n| notification_preferences | object | — |"
+      },
+      "response": [
+        {
+          "name": "200 Updated",
+          "status": "OK",
+          "code": 200,
+          "_postman_previewlanguage": "json",
+          "header": [{ "key": "Content-Type", "value": "application/json" }],
+          "cookie": [],
+          "body": "{\n  \"status\": \"success\",\n  \"data\": {\n    \"id\": \"550e8400-e29b-41d4-a716-446655440000\",\n    \"display_name\": \"Johnny D\",\n    \"bio\": \"Passionate dog owner from Cairo 🐕\",\n    \"location_city\": \"Cairo\",\n    \"notification_preferences\": { \"push\": true, \"email\": true, \"sms\": false },\n    \"updated_at\": \"2026-06-10T19:30:00.000Z\"\n  }\n}"
+        }
+      ]
+    },
+    {
+      "name": "09 — Upload Avatar (get presigned URL)",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "Authorization", "value": "Bearer {{accessToken}}" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"mime_type\": \"image/jpeg\"\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/auth/upload-avatar",
+          "host": ["{{baseUrl}}"],
+          "path": ["auth", "upload-avatar"]
+        },
+        "description": "## POST /auth/upload-avatar\n\n**Auth:** Required\n\n**Workflow:**\n1. Call this to get `upload_url` and `cdn_url`\n2. `PUT` the image binary directly to `upload_url` (Supabase Storage)\n3. Call `PATCH /auth/me` with `avatar_url: cdn_url`\n\nSupported mime types: `image/jpeg`, `image/webp`, `image/png`"
+      },
+      "response": [
+        {
+          "name": "200 OK",
+          "status": "OK",
+          "code": 200,
+          "_postman_previewlanguage": "json",
+          "header": [{ "key": "Content-Type", "value": "application/json" }],
+          "cookie": [],
+          "body": "{\n  \"status\": \"success\",\n  \"data\": {\n    \"upload_url\": \"https://your-bucket.supabase.co/storage/v1/object/sign/.../profile.jpeg?token=...\",\n    \"cdn_url\": \"https://cdn.petspot.app/avatars/uuid/profile.jpeg\",\n    \"token\": \"signed-token-here\"\n  }\n}"
+        }
+      ]
+    },
+    {
+      "name": "10 — Send Phone OTP",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "Authorization", "value": "Bearer {{accessToken}}" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"phone\": \"+201234567890\"\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/auth/phone/send-otp",
+          "host": ["{{baseUrl}}"],
+          "path": ["auth", "phone", "send-otp"]
+        },
+        "description": "## POST /auth/phone/send-otp\n\n**Auth:** Required\n\nSends a 6-digit OTP via SMS. Phone must be Egyptian format: `+20XXXXXXXXXX`."
+      },
+      "response": [
+        {
+          "name": "200 OK",
+          "status": "OK",
+          "code": 200,
+          "_postman_previewlanguage": "json",
+          "header": [{ "key": "Content-Type", "value": "application/json" }],
+          "cookie": [],
+          "body": "{\n  \"status\": \"success\",\n  \"data\": { \"message\": \"OTP sent\" }\n}"
+        }
+      ]
+    },
+    {
+      "name": "11 — Verify Phone OTP",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "Authorization", "value": "Bearer {{accessToken}}" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"phone\": \"+201234567890\",\n  \"token\": \"123456\"\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/auth/phone/verify-otp",
+          "host": ["{{baseUrl}}"],
+          "path": ["auth", "phone", "verify-otp"]
+        },
+        "description": "## POST /auth/phone/verify-otp\n\n**Auth:** Required\n\nVerifies the OTP. On success sets `is_verified = true` on the profile."
+      },
+      "response": [
+        {
+          "name": "200 Verified",
+          "status": "OK",
+          "code": 200,
+          "_postman_previewlanguage": "json",
+          "header": [{ "key": "Content-Type", "value": "application/json" }],
+          "cookie": [],
+          "body": "{\n  \"status\": \"success\",\n  \"data\": { \"message\": \"Phone verified successfully\" }\n}"
+        }
+      ]
+    },
+    {
+      "name": "12 — Register Device Token",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "Authorization", "value": "Bearer {{accessToken}}" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"token\": \"fcm-device-registration-token-here\",\n  \"platform\": \"android\"\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/auth/device-token",
+          "host": ["{{baseUrl}}"],
+          "path": ["auth", "device-token"]
+        },
+        "description": "## POST /auth/device-token\n\n**Auth:** Required\n\nRegisters an FCM token for push notifications. Upserts by token — safe to call on every app launch.\n\nPlatforms: `ios`, `android`, `web`"
+      },
+      "response": [
+        {
+          "name": "200 Registered",
+          "status": "OK",
+          "code": 200,
+          "_postman_previewlanguage": "json",
+          "header": [{ "key": "Content-Type", "value": "application/json" }],
+          "cookie": [],
+          "body": "{\n  \"status\": \"success\",\n  \"data\": { \"message\": \"Device token registered\" }\n}"
+        }
+      ]
+    },
+    {
+      "name": "13 — Remove Device Token",
+      "request": {
+        "method": "DELETE",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{accessToken}}" }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/auth/device-token?token=fcm-device-registration-token-here",
+          "host": ["{{baseUrl}}"],
+          "path": ["auth", "device-token"],
+          "query": [{ "key": "token", "value": "fcm-device-registration-token-here" }]
+        },
+        "description": "## DELETE /auth/device-token\n\n**Auth:** Required\n\nRemoves a specific FCM token. Call when logging out from a specific device."
+      },
+      "response": [
+        {
+          "name": "200 Removed",
+          "status": "OK",
+          "code": 200,
+          "_postman_previewlanguage": "json",
+          "header": [{ "key": "Content-Type", "value": "application/json" }],
+          "cookie": [],
+          "body": "{\n  \"status\": \"success\",\n  \"data\": { \"message\": \"Device token removed\" }\n}"
+        }
+      ]
+    },
+    {
+      "name": "14 — Logout",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "Authorization", "value": "Bearer {{accessToken}}" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"all_devices\": false\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/auth/logout",
+          "host": ["{{baseUrl}}"],
+          "path": ["auth", "logout"]
+        },
+        "description": "## POST /auth/logout\n\n**Auth:** Required\n\nSigns out the current session. Set `all_devices: true` to sign out from every device and clear all FCM tokens."
+      },
+      "response": [
+        {
+          "name": "200 Logged Out",
+          "status": "OK",
+          "code": 200,
+          "_postman_previewlanguage": "json",
+          "header": [{ "key": "Content-Type", "value": "application/json" }],
+          "cookie": [],
+          "body": "{\n  \"status\": \"success\",\n  \"data\": { \"message\": \"Logged out successfully\" }\n}"
+        }
+      ]
+    },
+    {
+      "name": "15 — Delete Account",
+      "request": {
+        "method": "DELETE",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "Authorization", "value": "Bearer {{accessToken}}" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"confirm\": true\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/auth/account",
+          "host": ["{{baseUrl}}"],
+          "path": ["auth", "account"]
+        },
+        "description": "## DELETE /auth/account\n\n**Auth:** Required\n\nSoft-deletes the account (`is_active = false`). **30-day recovery window.** After that, the account and all data are permanently purged.\n\n`confirm` must be exactly `true`."
+      },
+      "response": [
+        {
+          "name": "200 Scheduled",
+          "status": "OK",
+          "code": 200,
+          "_postman_previewlanguage": "json",
+          "header": [{ "key": "Content-Type", "value": "application/json" }],
+          "cookie": [],
+          "body": "{\n  \"status\": \"success\",\n  \"data\": { \"message\": \"Account scheduled for deletion. You have 30 days to recover.\" }\n}"
+        }
+      ]
+    }
+  ]
+}

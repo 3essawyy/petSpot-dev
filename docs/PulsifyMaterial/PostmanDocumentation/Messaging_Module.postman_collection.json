@@ -1,0 +1,550 @@
+{
+  "info": {
+    "name": "9. 💬 Messaging (REST)",
+    "description": "API collection for RESTful messaging. Includes starting conversations, fetching message histories, and sending messages via HTTP. Shared entities now support albums in addition to tracks and playlists.\n\n**v2 — Block Status Context:** Every conversation response now includes a `block_status` object with three boolean fields: `is_blocked`, `blocked_by_me`, and `blocked_by_them`. The frontend should use this to render the correct UI state (e.g. 'You blocked this user — tap to unblock' vs 'This user has blocked you'). `startOrGetConversation` now returns a soft 200 with `block_status` if the conversation already existed before the block, instead of always throwing 403.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variables": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:3000/v1"
+    },
+    {
+      "key": "accessToken",
+      "value": "YOUR_ACCESS_TOKEN_HERE"
+    },
+    {
+      "key": "conversationId",
+      "value": "60d0fe4f5311236168a109ca"
+    },
+    {
+      "key": "recipientUsername",
+      "value": "johndoe"
+    }
+  ],
+  "item": [
+    {
+      "name": "1. Get My Conversations (Inbox)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{accessToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/conversations?page=1&limit=20",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "conversations"
+          ],
+          "query": [
+            {
+              "key": "page",
+              "value": "1"
+            },
+            {
+              "key": "limit",
+              "value": "20"
+            }
+          ]
+        },
+        "description": "## 1. Get My Conversations\n\nRetrieves the authenticated user's inbox, showing all conversations sorted by the most recently updated. Embeds the other participant's details and the unread message count for each chat.\n\n**Authentication:** Required\n\n### Query Parameters\n\n| Parameter | Type | Default | Description |\n|-----------|------|---------|-------------|\n| `page` | Number | `1` | Pagination page. |\n| `limit` | Number | `20` | Results per page. |"
+      },
+      "response": [
+        {
+          "name": "200 OK",
+          "status": "OK",
+          "code": 200,
+          "_postman_previewlanguage": "json",
+          "header": [
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            }
+          ],
+          "cookie": [],
+          "body": "{\n    \"success\": true,\n    \"data\": {\n        \"conversations\": [\n            {\n                \"_id\": \"60d0fe4f5311236168a109ca\",\n                \"participants\": [\n                    \"60d0fe4f5311236168a109uu\",\n                    \"60d0fe4f5311236168a109cb\"\n                ],\n                \"participant_pair_id\": \"60d0fe4f5311236168a109cb-60d0fe4f5311236168a109uu\",\n                \"last_message_at\": \"2026-04-14T15:30:00.000Z\",\n                \"createdAt\": \"2026-04-14T10:00:00.000Z\",\n                \"updatedAt\": \"2026-04-14T15:30:00.000Z\",\n                \"other_participant\": {\n                    \"_id\": \"60d0fe4f5311236168a109cb\",\n                    \"username\": \"johndoe\",\n                    \"display_name\": \"John Doe\",\n                    \"avatar_url\": \"https://bucket.s3.region.amazonaws.com/profile/default.jpg\",\n                    \"is_verified\": true\n                },\n                \"unread_count\": 3,\n                \"block_status\": {\n                    \"is_blocked\": false,\n                    \"blocked_by_me\": false,\n                    \"blocked_by_them\": false\n                }\n            }\n        ],\n        \"total\": 1,\n        \"page\": 1,\n        \"limit\": 20\n    }\n}"
+        },
+        {
+          "name": "401 Unauthorized – Missing Token",
+          "status": "Unauthorized",
+          "code": 401,
+          "_postman_previewlanguage": "json",
+          "header": [
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            }
+          ],
+          "cookie": [],
+          "body": "{\n    \"error\": \"Unauthorized: Missing or invalid Bearer token.\"\n}"
+        }
+      ]
+    },
+    {
+      "name": "2. Start or Get Conversation",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{accessToken}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"username\": \"{{recipientUsername}}\"\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/conversations",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "conversations"
+          ]
+        },
+        "description": "## 2. Start or Get Conversation\n\nInitiates a new conversation with a user or fetches the existing conversation document if it already exists.\n\n**Block Handling (Hybrid):**\n- If a block exists **and** the conversation already existed (e.g. users were chatting before the block), returns **200** with the conversation and a populated `block_status`. The frontend should use this to render the restricted chat UI.\n- If a block exists and **no prior conversation exists**, returns **403** with a direction-aware message.\n\nAll non-blocked responses also include `block_status` (with all fields `false`).\n\n**Authentication:** Required\n\n### Request Body\n\n| Field | Type | Required | Description |\n|-------|------|----------|-------------|\n| `username` | String | Yes | Username of the user you want to chat with. |"
+      },
+      "response": [
+        {
+          "name": "201 Created (New Conversation)",
+          "status": "Created",
+          "code": 201,
+          "_postman_previewlanguage": "json",
+          "header": [
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            }
+          ],
+          "cookie": [],
+          "body": "{\n    \"success\": true,\n    \"data\": {\n        \"_id\": \"60d0fe4f5311236168a109ca\",\n        \"participants\": [\n            \"60d0fe4f5311236168a109uu\",\n            \"60d0fe4f5311236168a109cb\"\n        ],\n        \"participant_pair_id\": \"60d0fe4f5311236168a109cb-60d0fe4f5311236168a109uu\",\n        \"last_message_at\": null,\n        \"createdAt\": \"2026-04-14T10:00:00.000Z\",\n        \"updatedAt\": \"2026-04-14T10:00:00.000Z\",\n        \"__v\": 0,\n        \"block_status\": {\n            \"is_blocked\": false,\n            \"blocked_by_me\": false,\n            \"blocked_by_them\": false\n        }\n    }\n}"
+        },
+        {
+          "name": "200 OK (Existing Conversation)",
+          "status": "OK",
+          "code": 200,
+          "_postman_previewlanguage": "json",
+          "header": [
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            }
+          ],
+          "cookie": [],
+          "body": "{\n    \"success\": true,\n    \"data\": {\n        \"_id\": \"60d0fe4f5311236168a109ca\",\n        \"participants\": [\n            \"60d0fe4f5311236168a109uu\",\n            \"60d0fe4f5311236168a109cb\"\n        ],\n        \"participant_pair_id\": \"60d0fe4f5311236168a109cb-60d0fe4f5311236168a109uu\",\n        \"last_message_at\": \"2026-04-14T15:30:00.000Z\",\n        \"createdAt\": \"2026-04-14T10:00:00.000Z\",\n        \"updatedAt\": \"2026-04-14T15:30:00.000Z\",\n        \"__v\": 0,\n        \"block_status\": {\n            \"is_blocked\": false,\n            \"blocked_by_me\": false,\n            \"blocked_by_them\": false\n        }\n    }\n}"
+        },
+        {
+          "name": "200 OK – Blocked (Prior Conversation Exists)",
+          "status": "OK",
+          "code": 200,
+          "_postman_previewlanguage": "json",
+          "header": [
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            }
+          ],
+          "cookie": [],
+          "body": "{\n    \"success\": true,\n    \"data\": {\n        \"_id\": \"60d0fe4f5311236168a109ca\",\n        \"participants\": [\n            \"60d0fe4f5311236168a109uu\",\n            \"60d0fe4f5311236168a109cb\"\n        ],\n        \"participant_pair_id\": \"60d0fe4f5311236168a109cb-60d0fe4f5311236168a109uu\",\n        \"last_message_at\": \"2026-04-14T15:30:00.000Z\",\n        \"createdAt\": \"2026-04-14T10:00:00.000Z\",\n        \"updatedAt\": \"2026-04-14T15:30:00.000Z\",\n        \"block_status\": {\n            \"is_blocked\": true,\n            \"blocked_by_me\": true,\n            \"blocked_by_them\": false\n        }\n    }\n}"
+        },
+        {
+          "name": "400 Bad Request – Messaging Self",
+          "status": "Bad Request",
+          "code": 400,
+          "_postman_previewlanguage": "json",
+          "header": [
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            }
+          ],
+          "cookie": [],
+          "body": "{\n    \"error\": \"Cannot start a conversation with yourself\"\n}"
+        },
+        {
+          "name": "400 Bad Request – Invalid Input",
+          "status": "Bad Request",
+          "code": 400,
+          "_postman_previewlanguage": "json",
+          "header": [
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            }
+          ],
+          "cookie": [],
+          "body": "{\n    \"error\": \"username is required\"\n}"
+        },
+        {
+          "name": "403 Forbidden – Blocked User",
+          "status": "Forbidden",
+          "code": 403,
+          "_postman_previewlanguage": "json",
+          "header": [
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            }
+          ],
+          "cookie": [],
+          "body": "{\n    \"error\": \"Recipient has blocked you.\"\n}"
+        },
+        {
+          "name": "403 Forbidden – You Blocked Them (No Prior Conversation)",
+          "status": "Forbidden",
+          "code": 403,
+          "_postman_previewlanguage": "json",
+          "header": [
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            }
+          ],
+          "cookie": [],
+          "body": "{\n    \"error\": \"Cannot message a user you have blocked.\"\n}"
+        },
+        {
+          "name": "404 Not Found – User Doesn't Exist",
+          "status": "Not Found",
+          "code": 404,
+          "_postman_previewlanguage": "json",
+          "header": [
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            }
+          ],
+          "cookie": [],
+          "body": "{\n    \"error\": \"Recipient user not found\"\n}"
+        }
+      ]
+    },
+    {
+      "name": "3. Get Total Unread Count",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{accessToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/conversations/unread-count",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "conversations",
+            "unread-count"
+          ]
+        },
+        "description": "## 3. Get Total Unread Count\n\nReturns the total aggregate number of unread messages across all active conversations belonging to the authenticated user. Useful for notification badges.\n\n**Authentication:** Required"
+      },
+      "response": [
+        {
+          "name": "200 OK",
+          "status": "OK",
+          "code": 200,
+          "_postman_previewlanguage": "json",
+          "header": [
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            }
+          ],
+          "cookie": [],
+          "body": "{\n    \"success\": true,\n    \"data\": {\n        \"unread_count\": 5\n    }\n}"
+        }
+      ]
+    },
+    {
+      "name": "4. Get Chat History",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{accessToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/conversations/{{conversationId}}/messages?page=1&limit=50",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "conversations",
+            "{{conversationId}}",
+            "messages"
+          ],
+          "query": [
+            {
+              "key": "page",
+              "value": "1"
+            },
+            {
+              "key": "limit",
+              "value": "50"
+            }
+          ]
+        },
+        "description": "## 4. Get Chat History\n\nFetches paginated messages for a specific conversation. Typically used when the user first opens the chat room to load past history.\n\n**Authentication:** Required\n\n### Query Parameters\n\n| Parameter | Type | Default | Description |\n|-----------|------|---------|-------------|\n| `page` | Number | `1` | Pagination page. |\n| `limit` | Number | `50` | Results per page. |"
+      },
+      "response": [
+        {
+          "name": "200 OK",
+          "status": "OK",
+          "code": 200,
+          "_postman_previewlanguage": "json",
+          "header": [
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            }
+          ],
+          "cookie": [],
+          "body": "{\n    \"success\": true,\n    \"data\": {\n        \"messages\": [\n            {\n                \"_id\": \"60d0fe4f5311236168a109dd\",\n                \"conversation_id\": \"60d0fe4f5311236168a109ca\",\n                \"sender_id\": \"60d0fe4f5311236168a109cb\",\n                \"text\": \"Check out this new track!\",\n                \"shared_entity\": {\n                    \"type\": \"Track\",\n                    \"id\": \"64f1a2b3c4d5e6f7a8b9c0d1\"\n                },\n                \"is_read\": true,\n                \"read_at\": \"2026-04-14T15:32:00.000Z\",\n                \"createdAt\": \"2026-04-14T15:30:00.000Z\",\n                \"updatedAt\": \"2026-04-14T15:32:00.000Z\",\n                \"__v\": 0\n            }\n        ],\n        \"total\": 1,\n        \"page\": 1,\n        \"limit\": 50,\n        \"block_status\": {\n            \"is_blocked\": false,\n            \"blocked_by_me\": false,\n            \"blocked_by_them\": false\n        }\n    }\n}"
+        },
+        {
+          "name": "403 Forbidden – Not in Conversation",
+          "status": "Forbidden",
+          "code": 403,
+          "_postman_previewlanguage": "json",
+          "header": [
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            }
+          ],
+          "cookie": [],
+          "body": "{\n    \"error\": \"Access denied to this conversation\"\n}"
+        },
+        {
+          "name": "400 Bad Request – Invalid ID Pattern",
+          "status": "Bad Request",
+          "code": 400,
+          "_postman_previewlanguage": "json",
+          "header": [
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            }
+          ],
+          "cookie": [],
+          "body": "{\n    \"error\": \"Invalid conversation ID format\"\n}"
+        }
+      ]
+    },
+    {
+      "name": "5. Send Message (REST Fallback)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{accessToken}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"text\": \"Hey, are you going to the concert tonight?\",\n  \"shared_entity\": {\n      \"type\": \"Track\",\n      \"id\": \"64f1a2b3c4d5e6f7a8b9c0d1\"\n  }\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/conversations/{{conversationId}}/messages",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "conversations",
+            "{{conversationId}}",
+            "messages"
+          ]
+        },
+        "description": "## 5. Send Message\n\n> ⚠️ **IMPORTANT NOTE FOR FRONTEND:** This REST endpoint is provided **strictly for testing/fallback purposes**. For actual implementation and sending messages in the app, you MUST use the Socket.IO `message:new` emit to ensure real-time latency and proper state sync. Do not use this REST endpoint in production.\n\nSends a message via REST. The message must contain either `text`, `shared_entity`, or both.\n\n**Authentication:** Required\n\n### Request Body\n\n| Field | Type | Required | Description |\n|-------|------|----------|-------------|\n| `text` | String | No* | Message payload text (max 2000 chars). |\n| `shared_entity` | Object | No* | The entity being shared. |\n| `shared_entity.type` | String | Yes | `Track`, `Playlist`, or `Album`. |\n| `shared_entity.id` | String | Yes | MongoDB ObjectId of the entity. |\n\n### Album Sharing Rules\n\n- Public albums can be shared by anyone.\n- Private albums can only be shared by the album owner.\n- Hidden or missing albums are rejected as not found.\n\n*(Must provide at least one of `text` or `shared_entity`)*"
+      },
+      "response": [
+        {
+          "name": "201 Created",
+          "status": "Created",
+          "code": 201,
+          "_postman_previewlanguage": "json",
+          "header": [
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            }
+          ],
+          "cookie": [],
+          "body": "{\n    \"success\": true,\n    \"data\": {\n        \"message\": {\n            \"conversation_id\": \"60d0fe4f5311236168a109ca\",\n            \"sender_id\": \"60d0fe4f5311236168a109uu\",\n            \"text\": \"Hey, are you going to the concert tonight?\",\n            \"shared_entity\": {\n                \"type\": \"Track\",\n                \"id\": \"64f1a2b3c4d5e6f7a8b9c0d1\"\n            },\n            \"is_read\": false,\n            \"read_at\": null,\n            \"_id\": \"60d0fe4f5311236168a109ee\",\n            \"createdAt\": \"2026-04-14T15:45:00.000Z\",\n            \"updatedAt\": \"2026-04-14T15:45:00.000Z\",\n            \"__v\": 0\n        },\n        \"conversationId\": \"60d0fe4f5311236168a109ca\",\n        \"recipientId\": \"60d0fe4f5311236168a109cb\",\n        \"lastMessageAt\": \"2026-04-14T15:45:00.000Z\"\n    }\n}"
+        },
+        {
+          "name": "201 Created - Album Shared",
+          "status": "Created",
+          "code": 201,
+          "_postman_previewlanguage": "json",
+          "header": [
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            }
+          ],
+          "cookie": [],
+          "body": "{\n    \"success\": true,\n    \"data\": {\n        \"message\": {\n            \"conversation_id\": \"60d0fe4f5311236168a109ca\",\n            \"sender_id\": \"60d0fe4f5311236168a109uu\",\n            \"text\": \"Listen to this album\",\n            \"shared_entity\": {\n                \"type\": \"Album\",\n                \"id\": \"69f0a1b2c3d4e5f607182930\"\n            },\n            \"is_read\": false,\n            \"read_at\": null,\n            \"_id\": \"60d0fe4f5311236168a109ef\",\n            \"createdAt\": \"2026-04-14T15:46:00.000Z\",\n            \"updatedAt\": \"2026-04-14T15:46:00.000Z\",\n            \"__v\": 0\n        },\n        \"conversationId\": \"60d0fe4f5311236168a109ca\",\n        \"recipientId\": \"60d0fe4f5311236168a109cb\",\n        \"lastMessageAt\": \"2026-04-14T15:46:00.000Z\"\n    }\n}"
+        },
+        {
+          "name": "400 Bad Request – Empty Message",
+          "status": "Bad Request",
+          "code": 400,
+          "_postman_previewlanguage": "json",
+          "header": [
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            }
+          ],
+          "cookie": [],
+          "body": "{\n    \"error\": \"Message must contain text or shared_entity\"\n}"
+        },
+        {
+          "name": "403 Forbidden - Private Album Not Owned",
+          "status": "Forbidden",
+          "code": 403,
+          "_postman_previewlanguage": "json",
+          "header": [
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            }
+          ],
+          "cookie": [],
+          "body": "{\n    \"error\": \"You do not have access to share this album.\"\n}"
+        },
+        {
+          "name": "404 Not Found - Album Hidden or Missing",
+          "status": "Not Found",
+          "code": 404,
+          "_postman_previewlanguage": "json",
+          "header": [
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            }
+          ],
+          "cookie": [],
+          "body": "{\n    \"error\": \"Album not found\"\n}"
+        },
+        {
+          "name": "403 Forbidden – Not in Conversation",
+          "status": "Forbidden",
+          "code": 403,
+          "_postman_previewlanguage": "json",
+          "header": [
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            }
+          ],
+          "cookie": [],
+          "body": "{\n    \"error\": \"Access denied to this conversation\"\n}"
+        },
+        {
+          "name": "403 Forbidden – Blocked Useer",
+          "status": "Forbidden",
+          "code": 403,
+          "_postman_previewlanguage": "json",
+          "header": [
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            }
+          ],
+          "cookie": [],
+          "body": "{\n    \"error\": \"Cannot send message, you are blocked by the recipient\"\n}"
+        }
+      ]
+    },
+    {
+      "name": "6. Mark Conversation Read",
+      "request": {
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{accessToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/conversations/{{conversationId}}/read",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "conversations",
+            "{{conversationId}}",
+            "read"
+          ]
+        },
+        "description": "## 6. Mark Conversation Read\n\nMarks all unread messages sent by the other participant within the given conversation as read. Updates their `is_read` status and sets `read_at` to the current timestamp.\n\n**Authentication:** Required"
+      },
+      "response": [
+        {
+          "name": "200 OK",
+          "status": "OK",
+          "code": 200,
+          "_postman_previewlanguage": "json",
+          "header": [
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            }
+          ],
+          "cookie": [],
+          "body": "{\n    \"success\": true,\n    \"data\": {\n        \"conversationId\": \"60d0fe4f5311236168a109ca\",\n        \"markedCount\": 2,\n        \"readAt\": \"2026-04-14T15:46:00.000Z\"\n    }\n}"
+        },
+        {
+          "name": "200 OK – None Found",
+          "status": "OK",
+          "code": 200,
+          "_postman_previewlanguage": "json",
+          "header": [
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            }
+          ],
+          "cookie": [],
+          "body": "{\n    \"success\": true,\n    \"data\": {\n        \"conversationId\": \"60d0fe4f5311236168a109ca\",\n        \"markedCount\": 0,\n        \"readAt\": \"2026-04-14T15:46:00.000Z\"\n    }\n}"
+        },
+        {
+          "name": "403 Forbidden – Not in Conversation",
+          "status": "Forbidden",
+          "code": 403,
+          "_postman_previewlanguage": "json",
+          "header": [
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            }
+          ],
+          "cookie": [],
+          "body": "{\n    \"error\": \"Access denied to this conversation\"\n}"
+        }
+      ]
+    }
+  ]
+}

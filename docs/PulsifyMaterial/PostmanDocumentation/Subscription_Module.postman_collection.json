@@ -1,0 +1,271 @@
+{
+  "info": {
+    "name": "12. 💎 Premium Subscriptions & Quotas",
+    "description": "Manage subscription plans, checkout, cancellation, webhook processing, usage quotas, and plan entitlements.\n\n### 💎 Plan Limits (Free Tier)\n- **Singles Upload Limit:** 10 tracks\n- **Album Creation Limit:** 2 albums\n- **Album Track Limit:** 5 tracks per album\n- **Price:** $0\n- **Ad Interval:** 240 seconds (ad video shown every 4 minutes)\n- **Playlists:** Unlimited (Not subject to quotas since they are listener-curated collections, not artist storage).\n\n### 🎵 Artist Pro Tier\n- **Uploads:** Unlimited tracks and albums\n- **Price:** $9.99/month\n- **Ad-Free:** No ads\n- **Offline Listening:** Enabled\n\n### 📺 Ad Delivery\nAd scheduling is frontend-driven. The backend provides `ad_interval_seconds` and `ad_video_url` via `GET /subscriptions/me` and `GET /subscriptions/pricing`. The frontend uses these to time and display ads during playback for Free users. Pro users receive `null` for both fields.\n\n### 🔄 The Shared Pool Model\nTracks and albums share a unified quota pool. Tracks uploaded *inside* albums count toward the global `upload_track_limit`. \n*Example:* If a Free user uploads 2 albums with 5 tracks each (10 tracks total), they have hit their global 10-track limit and can no longer upload standalone singles, even though they uploaded 0 singles directly.\n\n### 📉 Album-Aware Downgrade Logic\nWhen an `Artist Pro` user downgrades to `Free`, the system enforces quotas by hiding excess content oldest-first. However, **Albums are prioritized and kept atomic**:\n1. **Preserve Albums:** The system keeps the 2 newest albums and hides older ones.\n2. **Protect Album Tracks:** All tracks belonging to the 2 preserved albums are completely immune to being hidden.\n3. **Consume Quota:** The protected album tracks consume the 10-track global quota.\n4. **Hide Singles:** Any remaining standalone singles are evaluated against whatever quota is left (`10 - protected_album_tracks`). Oldest singles are hidden until the limit is satisfied.\n*Why?* To prevent fracturing albums. A listener should never see a visible album with missing/locked tracks.\n\n### 💳 Mock Checkout Flow\nPulsify uses a mock Stripe mode — `POST /subscriptions/checkout` returns a simulated checkout URL and a pre-formatted webhook payload. To complete the upgrade, send that payload to `POST /subscriptions/webhook` (simulating the async Stripe callback).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "1. Get All Plans",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/plans",
+          "host": ["{{baseUrl}}"],
+          "path": ["plans"]
+        },
+        "description": "## 1. Get All Plans\n\nRetrieves all available subscription plans and their associated limits. This endpoint is **public** — no authentication required.\n\n**Authentication:** Not required\n\n### Response Fields\n\n| Field | Type | Description |\n|-------|------|-------------|\n| `plan` | String | Plan name (`Free` or `Artist Pro`). |\n| `can_upload` | Boolean | Whether the plan allows track uploads. |\n| `upload_track_limit` | Number/null | Max singles allowed (`null` = unlimited). |\n| `album_limit` | Number/null | Max albums allowed (`null` = unlimited). |\n| `album_track_limit` | Number/null | Max tracks per album (`null` = unlimited). |\n| `is_ad_free` | Boolean | Whether the plan is ad-free. |\n| `ad_interval_seconds` | Number/null | Seconds between ad breaks (`null` = no ads). |\n| `can_offline_listen` | Boolean | Whether offline downloads are allowed. |\n| `price_usd` | Number | Monthly price in USD. |"
+      },
+      "response": [
+        {
+          "name": "200 OK",
+          "status": "OK",
+          "code": 200,
+          "_postman_previewlanguage": "json",
+          "header": [{ "key": "Content-Type", "value": "application/json" }],
+          "cookie": [],
+          "body": "{\n    \"success\": true,\n    \"data\": [\n        {\n            \"_id\": \"68086c59e7cb1ff04d81a3b1\",\n            \"plan\": \"Free\",\n            \"can_upload\": true,\n            \"upload_track_limit\": 10,\n            \"album_limit\": 2,\n            \"album_track_limit\": 5,\n            \"is_ad_free\": false,\n            \"ad_interval_seconds\": 240,\n            \"ad_video_url\": \"https://pulsify-s3-dev.s3.eu-central-1.amazonaws.com/...vodafone-ad.mp4\",\n            \"can_offline_listen\": false,\n            \"price_usd\": 0\n        },\n        {\n            \"_id\": \"68086c59e7cb1ff04d81a3b2\",\n            \"plan\": \"Artist Pro\",\n            \"can_upload\": true,\n            \"upload_track_limit\": null,\n            \"album_limit\": null,\n            \"album_track_limit\": null,\n            \"is_ad_free\": true,\n            \"ad_interval_seconds\": null,\n            \"ad_video_url\": null,\n            \"can_offline_listen\": true,\n            \"price_usd\": 9.99\n        }\n    ]\n}"
+        }
+      ]
+    },
+    {
+      "name": "2. Get My Subscription",
+      "request": {
+        "method": "GET",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{accessToken}}" }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/subscriptions/me",
+          "host": ["{{baseUrl}}"],
+          "path": ["subscriptions", "me"]
+        },
+        "description": "## 2. Get My Subscription\n\nRetrieves the current user's subscription snapshot including their effective plan, subscription status, plan limits, and a `features` summary for frontend consumption (including ad delivery config).\n\n**Authentication:** Required\n\n### Response Fields\n\n| Field | Type | Description |\n|-------|------|-------------|\n| `subscription` | Object | Full subscription document (plan, status, period dates). |\n| `effective_plan` | String | The plan currently in effect (`Free` or `Artist Pro`). |\n| `plan_limits` | Object | The limits associated with the effective plan. |\n| `features` | Object | Frontend-friendly feature flags. |\n| `features.ad_free` | Boolean | Whether the user is ad-free. |\n| `features.unlimited_uploads` | Boolean | Whether the user has unlimited uploads. |\n| `features.offline_listening` | Boolean | Whether offline listening is enabled. |\n| `features.ad_interval_seconds` | Number/null | Seconds between ad breaks (`null` = no ads). |\n| `features.ad_video_url` | String/null | S3 URL of the ad video to play (`null` for Pro users). |"
+      },
+      "response": [
+        {
+          "name": "200 OK – Free User",
+          "status": "OK",
+          "code": 200,
+          "_postman_previewlanguage": "json",
+          "header": [{ "key": "Content-Type", "value": "application/json" }],
+          "cookie": [],
+          "body": "{\n    \"success\": true,\n    \"data\": {\n        \"subscription\": {\n            \"_id\": \"680a1234abcdef5678901234\",\n            \"user_id\": \"69c2cd6052b177221f688062\",\n            \"plan\": \"Free\",\n            \"status\": \"Cancelled\",\n            \"current_period_start\": null,\n            \"current_period_end\": null,\n            \"cancel_at_period_end\": false,\n            \"createdAt\": \"2026-04-20T10:00:00.000Z\"\n        },\n        \"effective_plan\": \"Free\",\n        \"plan_limits\": {\n            \"plan\": \"Free\",\n            \"can_upload\": true,\n            \"upload_track_limit\": 10,\n            \"album_limit\": 2,\n            \"album_track_limit\": 5,\n            \"is_ad_free\": false,\n            \"ad_interval_seconds\": 240,\n            \"can_offline_listen\": false,\n            \"price_usd\": 0\n        },\n        \"features\": {\n            \"ad_free\": false,\n            \"unlimited_uploads\": false,\n            \"offline_listening\": false,\n            \"ad_interval_seconds\": 240,\n            \"ad_video_url\": \"https://pulsify-s3-dev.s3.eu-central-1.amazonaws.com/...vodafone-ad.mp4\"\n        }\n    }\n}"
+        },
+        {
+          "name": "200 OK – Artist Pro User",
+          "status": "OK",
+          "code": 200,
+          "_postman_previewlanguage": "json",
+          "header": [{ "key": "Content-Type", "value": "application/json" }],
+          "cookie": [],
+          "body": "{\n    \"success\": true,\n    \"data\": {\n        \"subscription\": {\n            \"_id\": \"680a1234abcdef5678901234\",\n            \"user_id\": \"69c2cd6052b177221f688062\",\n            \"plan\": \"Artist Pro\",\n            \"status\": \"Active\",\n            \"stripe_customer_id\": null,\n            \"stripe_subscription_id\": null,\n            \"current_period_start\": \"2026-04-20T10:00:00.000Z\",\n            \"current_period_end\": \"2026-05-20T10:00:00.000Z\",\n            \"cancel_at_period_end\": false,\n            \"createdAt\": \"2026-04-20T10:00:00.000Z\"\n        },\n        \"effective_plan\": \"Artist Pro\",\n        \"plan_limits\": {\n            \"plan\": \"Artist Pro\",\n            \"can_upload\": true,\n            \"upload_track_limit\": null,\n            \"album_limit\": null,\n            \"album_track_limit\": null,\n            \"is_ad_free\": true,\n            \"ad_interval_seconds\": null,\n            \"can_offline_listen\": true,\n            \"price_usd\": 9.99\n        },\n        \"features\": {\n            \"ad_free\": true,\n            \"unlimited_uploads\": true,\n            \"offline_listening\": true,\n            \"ad_interval_seconds\": null,\n            \"ad_video_url\": null\n        }\n    }\n}"
+        },
+        {
+          "name": "401 Unauthorized – No Token",
+          "status": "Unauthorized",
+          "code": 401,
+          "_postman_previewlanguage": "json",
+          "header": [{ "key": "Content-Type", "value": "application/json" }],
+          "cookie": [],
+          "body": "{\n    \"status\": \"fail\",\n    \"message\": \"You are not logged in. Please log in to get access.\"\n}"
+        }
+      ]
+    },
+    {
+      "name": "3. Get My Usage",
+      "request": {
+        "method": "GET",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{accessToken}}" }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/users/me/usage",
+          "host": ["{{baseUrl}}"],
+          "path": ["users", "me", "usage"]
+        },
+        "description": "## 3. Get My Usage\n\nRetrieves the authenticated user's current resource usage against their plan limits. Shows how many tracks and albums have been used and how many remain.\n\n**Authentication:** Required\n\n### Response Fields\n\n| Field | Type | Description |\n|-------|------|-------------|\n| `plan` | String | Current effective plan. |\n| `status` | String | Subscription status (`Active` or `Cancelled`). |\n| `usage.uploaded_tracks` | Object | `{ used, limit, remaining }` for singles. |\n| `usage.albums` | Object | `{ used, limit, remaining }` for albums. |\n| `usage.album_tracks_per_album` | Object | `{ limit }` for tracks per album. |\n| `plan_limits` | Object | Full plan limits document. |"
+      },
+      "response": [
+        {
+          "name": "200 OK – Free User With Usage",
+          "status": "OK",
+          "code": 200,
+          "_postman_previewlanguage": "json",
+          "header": [{ "key": "Content-Type", "value": "application/json" }],
+          "cookie": [],
+          "body": "{\n    \"success\": true,\n    \"data\": {\n        \"plan\": \"Free\",\n        \"status\": \"Cancelled\",\n        \"usage\": {\n            \"uploaded_tracks\": {\n                \"used\": 5,\n                \"limit\": 10,\n                \"remaining\": 5\n            },\n            \"albums\": {\n                \"used\": 1,\n                \"limit\": 2,\n                \"remaining\": 1\n            },\n            \"album_tracks_per_album\": {\n                \"limit\": 5\n            }\n        },\n        \"plan_limits\": {\n            \"plan\": \"Free\",\n            \"can_upload\": true,\n            \"upload_track_limit\": 10,\n            \"album_limit\": 2,\n            \"album_track_limit\": 5,\n            \"is_ad_free\": false,\n            \"ad_interval_seconds\": 240,\n            \"can_offline_listen\": false,\n            \"price_usd\": 0\n        }\n    }\n}"
+        },
+        {
+          "name": "200 OK – Artist Pro (Unlimited)",
+          "status": "OK",
+          "code": 200,
+          "_postman_previewlanguage": "json",
+          "header": [{ "key": "Content-Type", "value": "application/json" }],
+          "cookie": [],
+          "body": "{\n    \"success\": true,\n    \"data\": {\n        \"plan\": \"Artist Pro\",\n        \"status\": \"Active\",\n        \"usage\": {\n            \"uploaded_tracks\": {\n                \"used\": 50,\n                \"limit\": null,\n                \"remaining\": null\n            },\n            \"albums\": {\n                \"used\": 10,\n                \"limit\": null,\n                \"remaining\": null\n            },\n            \"album_tracks_per_album\": {\n                \"limit\": null\n            }\n        },\n        \"plan_limits\": {\n            \"plan\": \"Artist Pro\",\n            \"can_upload\": true,\n            \"upload_track_limit\": null,\n            \"album_limit\": null,\n            \"album_track_limit\": null,\n            \"is_ad_free\": true,\n            \"ad_interval_seconds\": null,\n            \"can_offline_listen\": true,\n            \"price_usd\": 9.99\n        }\n    }\n}"
+        },
+        {
+          "name": "401 Unauthorized – No Token",
+          "status": "Unauthorized",
+          "code": 401,
+          "_postman_previewlanguage": "json",
+          "header": [{ "key": "Content-Type", "value": "application/json" }],
+          "cookie": [],
+          "body": "{\n    \"status\": \"fail\",\n    \"message\": \"You are not logged in. Please log in to get access.\"\n}"
+        }
+      ]
+    },
+    {
+      "name": "4. Create Checkout (Upgrade to Artist Pro)",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "Authorization", "value": "Bearer {{accessToken}}" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"plan\": \"Artist Pro\",\n  \"success_url\": \"http://localhost:3000/success\",\n  \"cancel_url\": \"http://localhost:3000/cancel\"\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/subscriptions/checkout",
+          "host": ["{{baseUrl}}"],
+          "path": ["subscriptions", "checkout"]
+        },
+        "description": "## 4. Create Checkout\n\nInitiates a mock checkout session for upgrading to a paid plan. **This does NOT upgrade the user.** Instead, it returns a simulated checkout URL and a ready-to-use `webhook_payload_example` JSON. To complete the upgrade, copy the `webhook_payload_example` and send it as the body of `POST /subscriptions/webhook`.\n\n**Authentication:** Required\n\n### Request Body\n\n| Field | Type | Required | Description |\n|-------|------|----------|-------------|\n| `plan` | String | Yes | Target plan (`Artist Pro`, `pro`, or `artist`). |\n| `success_url` | String | No | Frontend redirect URL on success. |\n| `cancel_url` | String | No | Frontend redirect URL on cancel. |\n\n### Plan Normalization\n\nThe backend normalizes plan input: `artist pro`, `Artist Pro`, `pro`, `artist` all resolve to `Artist Pro`. Sending `Free` will throw a `400 Bad Request`."
+      },
+      "response": [
+        {
+          "name": "200 OK – Mock Checkout Created",
+          "status": "OK",
+          "code": 200,
+          "_postman_previewlanguage": "json",
+          "header": [{ "key": "Content-Type", "value": "application/json" }],
+          "cookie": [],
+          "body": "{\n    \"success\": true,\n    \"data\": {\n        \"checkout_mode\": \"mock\",\n        \"checkout_url\": \"http://localhost:3000/success\",\n        \"cancel_url\": \"http://localhost:3000/cancel\",\n        \"message\": \"Mock checkout created. To complete the upgrade, manually send a POST request to /webhooks/stripe with the checkout.session.completed event.\",\n        \"webhook_payload_example\": {\n            \"type\": \"checkout.session.completed\",\n            \"data\": {\n                \"object\": {\n                    \"metadata\": {\n                        \"user_id\": \"69c2cd6052b177221f688062\",\n                        \"plan\": \"Artist Pro\"\n                    }\n                }\n            }\n        }\n    }\n}"
+        },
+        {
+          "name": "400 Bad Request – Unsupported Plan",
+          "status": "Bad Request",
+          "code": 400,
+          "_postman_previewlanguage": "json",
+          "header": [{ "key": "Content-Type", "value": "application/json" }],
+          "cookie": [],
+          "body": "{\n    \"status\": \"fail\",\n    \"message\": \"Unsupported plan. Allowed values: Free, Artist Pro.\"\n}"
+        },
+        {
+          "name": "400 Bad Request – Free Plan Via Checkout",
+          "status": "Bad Request",
+          "code": 400,
+          "_postman_previewlanguage": "json",
+          "header": [{ "key": "Content-Type", "value": "application/json" }],
+          "cookie": [],
+          "body": "{\n    \"status\": \"fail\",\n    \"message\": \"Use cancellation/downgrade flow for Free plan.\"\n}"
+        },
+        {
+          "name": "401 Unauthorized – No Token",
+          "status": "Unauthorized",
+          "code": 401,
+          "_postman_previewlanguage": "json",
+          "header": [{ "key": "Content-Type", "value": "application/json" }],
+          "cookie": [],
+          "body": "{\n    \"status\": \"fail\",\n    \"message\": \"You are not logged in. Please log in to get access.\"\n}"
+        }
+      ]
+    },
+    {
+      "name": "5. Cancel Subscription",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{accessToken}}" }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/subscriptions/cancel",
+          "host": ["{{baseUrl}}"],
+          "path": ["subscriptions", "cancel"]
+        },
+        "description": "## 5. Cancel Subscription\n\nMarks the current subscription to cancel at the end of the billing period. The user keeps Artist Pro benefits until `current_period_end`, after which the cron job downgrades them to Free.\n\nIf the user is already on the Free plan, the subscription is returned unchanged.\n\n**Authentication:** Required"
+      },
+      "response": [
+        {
+          "name": "200 OK – Cancellation Scheduled",
+          "status": "OK",
+          "code": 200,
+          "_postman_previewlanguage": "json",
+          "header": [{ "key": "Content-Type", "value": "application/json" }],
+          "cookie": [],
+          "body": "{\n    \"success\": true,\n    \"data\": {\n        \"_id\": \"680a1234abcdef5678901234\",\n        \"user_id\": \"69c2cd6052b177221f688062\",\n        \"plan\": \"Artist Pro\",\n        \"status\": \"Active\",\n        \"current_period_end\": \"2026-05-23T00:00:00.000Z\",\n        \"cancel_at_period_end\": true\n    }\n}"
+        },
+        {
+          "name": "200 OK – Already Free",
+          "status": "OK",
+          "code": 200,
+          "_postman_previewlanguage": "json",
+          "header": [{ "key": "Content-Type", "value": "application/json" }],
+          "cookie": [],
+          "body": "{\n    \"success\": true,\n    \"data\": {\n        \"_id\": \"680a1234abcdef5678901234\",\n        \"user_id\": \"69c2cd6052b177221f688062\",\n        \"plan\": \"Free\",\n        \"status\": \"Cancelled\",\n        \"cancel_at_period_end\": false\n    }\n}"
+        },
+        {
+          "name": "401 Unauthorized – No Token",
+          "status": "Unauthorized",
+          "code": 401,
+          "_postman_previewlanguage": "json",
+          "header": [{ "key": "Content-Type", "value": "application/json" }],
+          "cookie": [],
+          "body": "{\n    \"status\": \"fail\",\n    \"message\": \"You are not logged in. Please log in to get access.\"\n}"
+        }
+      ]
+    },
+    {
+      "name": "6. Webhook (Stripe Events)",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"type\": \"checkout.session.completed\",\n  \"data\": {\n    \"object\": {\n      \"customer\": \"cus_mock_123\",\n      \"subscription\": \"sub_mock_456\",\n      \"metadata\": {\n        \"user_id\": \"69c2cd6052b177221f688062\",\n        \"plan\": \"Artist Pro\"\n      }\n    }\n  }\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/subscriptions/webhook",
+          "host": ["{{baseUrl}}"],
+          "path": ["subscriptions", "webhook"]
+        },
+        "description": "## 6. Webhook\n\nProcesses Stripe webhook events. In mock mode, this is how you complete the upgrade after calling `/checkout`. Copy the `webhook_payload_example` from the checkout response and send it here.\n\n**Authentication:** Not required (webhook endpoint)\n\n### Supported Event Types\n\n| Event | Action |\n|-------|--------|\n| `checkout.session.completed` | Activates the plan from `metadata.plan` and unhides all content. |\n| `invoice.payment_succeeded` | Updates period dates and sets status to Active. |\n| `invoice.payment_failed` | Immediately downgrades user to Free (hides excess content). |\n| `customer.subscription.updated` | Updates status, period, and cancel_at_period_end. Downgrades if cancelled/expired. |\n| `customer.subscription.deleted` | Immediately downgrades user to Free (hides excess content). |\n\n### Downgrade Behavior\n\nWhen downgrading, the system preserves album integrity: Albums are hidden oldest-first (keeping the 2 newest). Tracks inside visible albums are immune from hiding. Remaining standalone track quota = `10 - (visible album tracks)`."
+      },
+      "response": [
+        {
+          "name": "200 OK – Event Processed",
+          "status": "OK",
+          "code": 200,
+          "_postman_previewlanguage": "json",
+          "header": [{ "key": "Content-Type", "value": "application/json" }],
+          "cookie": [],
+          "body": "{\n    \"received\": true,\n    \"processed\": true,\n    \"event\": \"checkout.session.completed\"\n}"
+        },
+        {
+          "name": "200 OK – Unhandled Event",
+          "status": "OK",
+          "code": 200,
+          "_postman_previewlanguage": "json",
+          "header": [{ "key": "Content-Type", "value": "application/json" }],
+          "cookie": [],
+          "body": "{\n    \"received\": true,\n    \"processed\": false,\n    \"event\": \"some.other.event\",\n    \"reason\": \"Unhandled event type.\"\n}"
+        },
+        {
+          "name": "400 Bad Request – Missing Event Type",
+          "status": "Bad Request",
+          "code": 400,
+          "_postman_previewlanguage": "json",
+          "header": [{ "key": "Content-Type", "value": "application/json" }],
+          "cookie": [],
+          "body": "{\n    \"status\": \"fail\",\n    \"message\": \"Webhook event type is required.\"\n}"
+        }
+      ]
+    }
+  ]
+}

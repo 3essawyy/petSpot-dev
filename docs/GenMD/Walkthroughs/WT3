@@ -1,0 +1,77 @@
+# Walkthrough: Auth Module Finalization & Documentation Workflow
+
+## Changes Made
+
+This session completed and hardened the Auth module, then executed the full documentation workflow.
+
+### 1. Missing Backend Pieces Added
+
+- **Created** `RolesGuard` (`src/common/guards/roles.guard.ts`)
+  - Reads `@Roles()` metadata from the route handler via `Reflector`
+  - Checks `user.roles` array (populated by `AuthGuard`)
+  - Throws `403 ForbiddenException` with a descriptive message if the user lacks the required role
+  - No-ops (returns `true`) when no `@Roles()` decorator is present
+  
+- **Created** `@Roles()` decorator (`src/common/decorators/roles.decorator.ts`)
+  - Thin wrapper over `SetMetadata(ROLES_KEY, roles)` using `UserRole` type
+  - Usage: `@Roles('admin', 'moderator') @UseGuards(AuthGuard, RolesGuard)`
+
+### 2. Swagger Documentation — Full Enrichment
+
+- **Created** `src/auth/swagger/auth.swagger.dto.ts`
+  - 13 Swagger DTO classes mirroring all Zod schemas (documentation-only, zero runtime impact)
+  - Every field annotated with `@ApiProperty()`: type, example value, description, constraints, enum values, required flag
+
+- **Created** `src/auth/swagger/auth.swagger.schemas.ts`
+  - Centralised response schema examples for all 15 endpoints
+  - Consistent `{ status: "success", data: {...} }` envelope shape
+  - Error shapes: `{ status: "error", code, message }` for every error case
+
+- **Rewrote** `src/auth/auth.controller.ts` with full Swagger decoration:
+  - `@ApiBody({ type: XxxApiDto })` on every mutating endpoint
+  - `@ApiResponse()` with JSON example schemas for every status code (201, 200, 400, 401, 403, 404, 409)
+  - Rich `@ApiOperation` descriptions explaining auth flows, token extraction, Supabase quirks
+
+- **Enriched** `src/main.ts` Swagger setup:
+  - Named bearer auth scheme `'access-token'` (matches controller `@ApiBearerAuth('access-token')`)
+  - `persistAuthorization: true` — token survives page refresh in Swagger UI
+  - `filter: true` — endpoint search bar enabled
+  - `displayRequestDuration: true` — shows response time
+  - `docExpansion: 'none'` — starts collapsed for clarity
+
+### 3. Documentation Generation
+
+- **Created** `scripts/generate-api-docs.ts`
+  - Fetches `/api-docs-json` from the running server
+  - Parses the OpenAPI spec and generates per-tag compact Markdown files
+  - Output: `docs/api/<tag>-api.md`
+  - Added `"docs:generate": "ts-node scripts/generate-api-docs.ts"` to `package.json`
+
+- **Generated** `docs/api/auth-api.md` (585 lines, 12.7 KB)
+  - Every endpoint: summary, auth requirement, description, request body table, named response examples with JSON
+  - Optimised for LLM injection into future frontend continuation prompts
+
+- **Created** `docs/api/PetSpot_Auth.postman_collection.json`
+  - All 15 auth endpoints with complete request bodies and named example responses
+  - Auto-token scripts on Login and Refresh endpoints (saves `accessToken`, `refreshToken`, `userId` to environment)
+
+## Lint Status
+
+`npm run lint` — **0 errors, 0 warnings** ✅
+
+## Documentation Workflow
+
+```
+Server running (npm run dev)
+  → npm run docs:generate
+  → Fetches http://localhost:3000/api-docs-json
+  → Outputs docs/api/auth-api.md (and per-tag files for future modules)
+```
+
+Run this command after adding each new module to keep the API reference up to date.
+
+## Next Steps
+
+1. **Testing Phase (Current)**: The user will test all 15 auth endpoints using Swagger/Postman since the environment variables are now correctly configured. The AI will assist with any bugs found during this phase.
+2. **Implement Pet Profiles module** (Module 1) — next backend priority after Auth testing is confirmed successful.
+3. After Pet Profiles is solid → build **Auth + Users frontend** injecting `docs/api/auth-api.md`.

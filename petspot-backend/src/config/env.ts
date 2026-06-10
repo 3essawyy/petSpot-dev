@@ -8,7 +8,6 @@ const envSchema = z.object({
   SUPABASE_URL: z.string().url().or(z.string().length(0)).default(''),
   SUPABASE_ANON_KEY: z.string().default(''),
   SUPABASE_SERVICE_ROLE_KEY: z.string().default(''),
-  SUPABASE_JWT_SECRET: z.string().default(''),
 
   AWS_REGION: z.string().default('eu-central-1'),
   AWS_ACCESS_KEY_ID: z.string().default(''),

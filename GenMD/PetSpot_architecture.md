@@ -51,9 +51,9 @@ The solution is a **hybrid architecture** that splits responsibilities across Su
 
 ---
 
-## Backend Architecture — MVC + Domain-Driven Structure
+## Backend Architecture — NestJS + Domain-Driven Structure
 
-The backend follows a strict **Model-View-Controller (MVC)** pattern, organized by **feature domain** (not by technical layer). This directly addresses the Pulsify mistake of dumping all controllers, services, and models into flat root folders.
+The backend is built with **NestJS** — a structured, opinionated Node.js framework that enforces MVC and dependency injection out of the box. Each feature domain is a self-contained **NestJS Module**, which groups the controller, service, and DTOs together. NestJS's module system eliminates the anti-patterns from Pulsify (no flat folder dumps, no manual wiring, no forgotten middleware).
 
 ### Project Structure
 
@@ -67,104 +67,116 @@ petspot-backend/
 │   │   ├── firebase.ts            # FCM admin SDK init
 │   │   └── env.ts                 # Environment variable validation (zod)
 │   │
-│   ├── common/                    # Shared utilities — not a dumping ground
-│   │   ├── middleware/
-│   │   │   ├── auth.middleware.ts        # JWT verification via Supabase
-│   │   │   ├── roles.middleware.ts       # Role-based access guard
-│   │   │   ├── rateLimit.middleware.ts   # Per-route rate limiting
-│   │   │   ├── validate.middleware.ts    # Zod schema validation
-│   │   │   └── errorHandler.middleware.ts # Global error → envelope response
-│   │   ├── utils/
-│   │   │   ├── response.util.ts          # sendSuccess(), sendError() — envelope pattern
-│   │   │   ├── upload.util.ts            # S3 presigned URL generation (UUID naming)
-│   │   │   ├── pagination.util.ts        # Cursor-based pagination helpers
-│   │   │   └── geo.util.ts              # PostGIS query builders
-│   │   └── types/
-│   │       ├── envelope.types.ts         # ApiResponse<T>, ApiError types
-│   │       └── pagination.types.ts      # PaginatedResult<T>
+│   ├── common/                    # Shared cross-cutting concerns — not a dumping ground
+│   │   ├── guards/
+│   │   │   ├── auth.guard.ts            # JWT verification via Supabase (replaces auth middleware)
+│   │   │   └── roles.guard.ts           # Role-based access control guard
+│   │   ├── filters/
+│   │   │   └── http-exception.filter.ts # Global error → envelope response (replaces errorHandler)
+│   │   ├── interceptors/
+│   │   │   └── response.interceptor.ts  # Wraps all responses in { status, data } envelope
+│   │   ├── decorators/
+│   │   │   ├── roles.decorator.ts       # @Roles('admin', 'moderator') custom decorator
+│   │   │   └── current-user.decorator.ts # @CurrentUser() param decorator
+│   │   ├── pipes/
+│   │   │   └── zod-validation.pipe.ts   # Zod-based validation pipe (used on controller params)
+│   │   └── utils/
+│   │       ├── upload.util.ts            # S3 presigned URL generation (UUID naming)
+│   │       ├── pagination.util.ts        # Cursor-based pagination helpers
+│   │       └── geo.util.ts              # PostGIS query builders
 │   │
-│   ├── modules/                   # ← DOMAIN-DRIVEN: each module is self-contained
-│   │   ├── auth/                  # Module 9
-│   │   │   ├── auth.controller.ts       # Handles HTTP req/res, calls service
-│   │   │   ├── auth.service.ts          # Business logic (signup, login, OTP)
-│   │   │   ├── auth.routes.ts           # Express router definitions
-│   │   │   ├── auth.validation.ts       # Zod schemas for request bodies
-│   │   │   └── auth.types.ts            # Module-specific TypeScript types
-│   │   │
-│   │   ├── pets/                  # Module 1
-│   │   │   ├── pets.controller.ts
-│   │   │   ├── pets.service.ts
-│   │   │   ├── pets.routes.ts
-│   │   │   ├── pets.validation.ts
-│   │   │   └── breeds.service.ts        # Sub-domain: breed reference data
-│   │   │
-│   │   ├── matchmaking/           # Module 2
-│   │   │   ├── matchmaking.controller.ts
-│   │   │   ├── matchmaking.service.ts
-│   │   │   ├── matchmaking.routes.ts
-│   │   │   ├── matchmaking.validation.ts
-│   │   │   ├── swipes.service.ts
-│   │   │   ├── playdates.service.ts
-│   │   │   └── compatibility.service.ts # Score computation logic
-│   │   │
-│   │   ├── marketplace/           # Module 3
-│   │   │   ├── marketplace.controller.ts
-│   │   │   ├── products.service.ts
-│   │   │   ├── orders.service.ts
-│   │   │   ├── marketplace.routes.ts
-│   │   │   └── marketplace.validation.ts
-│   │   │
-│   │   ├── services/              # Module 4
-│   │   │   ├── services.controller.ts
-│   │   │   ├── providers.service.ts
-│   │   │   ├── bookings.service.ts
-│   │   │   ├── walkTracking.service.ts
-│   │   │   ├── services.routes.ts
-│   │   │   └── services.validation.ts
-│   │   │
-│   │   ├── health/                # Module 5
-│   │   │   ├── health.controller.ts
-│   │   │   ├── health.service.ts
-│   │   │   ├── vaccinations.service.ts
-│   │   │   ├── medications.service.ts
-│   │   │   ├── health.routes.ts
-│   │   │   └── health.validation.ts
-│   │   │
-│   │   ├── social/                # Module 6
-│   │   │   ├── social.controller.ts
-│   │   │   ├── posts.service.ts
-│   │   │   ├── stories.service.ts
-│   │   │   ├── comments.service.ts
-│   │   │   ├── communities.service.ts
-│   │   │   ├── social.routes.ts
-│   │   │   └── social.validation.ts
-│   │   │
-│   │   ├── lostAndFound/          # Module 7
-│   │   │   ├── lostAndFound.controller.ts
-│   │   │   ├── lostAndFound.service.ts
-│   │   │   ├── lostAndFound.routes.ts
-│   │   │   └── lostAndFound.validation.ts
-│   │   │
-│   │   ├── messaging/             # Module 8
-│   │   │   ├── messaging.controller.ts
-│   │   │   ├── messaging.service.ts
-│   │   │   ├── messaging.routes.ts
-│   │   │   └── messaging.validation.ts
-│   │   │
-│   │   ├── notifications/         # Cross-module
-│   │   │   ├── notifications.controller.ts
-│   │   │   ├── notifications.service.ts
-│   │   │   ├── push.service.ts          # FCM integration
-│   │   │   └── notifications.routes.ts
-│   │   │
-│   │   └── admin/                 # Module 10
-│   │       ├── admin.controller.ts
-│   │       ├── moderation.service.ts
-│   │       ├── reports.service.ts
-│   │       ├── admin.routes.ts
-│   │       └── admin.validation.ts
+│   ├── common/types/
+│   │   ├── envelope.types.ts         # ApiResponse<T>, ApiError types
+│   │   └── pagination.types.ts       # PaginatedResult<T>
 │   │
-│   ├── jobs/                      # Background jobs (Edge Functions or cron)
+│   ├── auth/                      # Module 9 — self-contained NestJS module
+│   │   ├── auth.module.ts               # Wires controller + service, declares providers
+│   │   ├── auth.controller.ts           # @Controller('auth') — HTTP layer only
+│   │   ├── auth.service.ts              # @Injectable() — all business logic
+│   │   ├── dto/                         # Data Transfer Objects (class-validator or Zod)
+│   │   │   ├── signup.dto.ts
+│   │   │   ├── login.dto.ts
+│   │   │   └── update-profile.dto.ts
+│   │   └── auth.types.ts                # Module-specific TypeScript interfaces
+│   │
+│   ├── pets/                      # Module 1
+│   │   ├── pets.module.ts
+│   │   ├── pets.controller.ts
+│   │   ├── pets.service.ts
+│   │   ├── breeds.service.ts            # Sub-domain: breed reference data
+│   │   └── dto/
+│   │       ├── create-pet.dto.ts
+│   │       └── update-pet.dto.ts
+│   │
+│   ├── matchmaking/               # Module 2
+│   │   ├── matchmaking.module.ts
+│   │   ├── matchmaking.controller.ts
+│   │   ├── matchmaking.service.ts
+│   │   ├── swipes.service.ts
+│   │   ├── playdates.service.ts
+│   │   ├── compatibility.service.ts     # Score computation logic
+│   │   └── dto/
+│   │
+│   ├── marketplace/               # Module 3
+│   │   ├── marketplace.module.ts
+│   │   ├── marketplace.controller.ts
+│   │   ├── products.service.ts
+│   │   ├── orders.service.ts
+│   │   └── dto/
+│   │
+│   ├── services/                  # Module 4
+│   │   ├── services.module.ts
+│   │   ├── services.controller.ts
+│   │   ├── providers.service.ts
+│   │   ├── bookings.service.ts
+│   │   ├── walkTracking.service.ts
+│   │   └── dto/
+│   │
+│   ├── health/                    # Module 5
+│   │   ├── health.module.ts
+│   │   ├── health.controller.ts
+│   │   ├── health.service.ts
+│   │   ├── vaccinations.service.ts
+│   │   ├── medications.service.ts
+│   │   └── dto/
+│   │
+│   ├── social/                    # Module 6
+│   │   ├── social.module.ts
+│   │   ├── social.controller.ts
+│   │   ├── posts.service.ts
+│   │   ├── stories.service.ts
+│   │   ├── comments.service.ts
+│   │   ├── communities.service.ts
+│   │   └── dto/
+│   │
+│   ├── lost-and-found/            # Module 7
+│   │   ├── lost-and-found.module.ts
+│   │   ├── lost-and-found.controller.ts
+│   │   ├── lost-and-found.service.ts
+│   │   └── dto/
+│   │
+│   ├── messaging/                 # Module 8
+│   │   ├── messaging.module.ts
+│   │   ├── messaging.controller.ts
+│   │   ├── messaging.service.ts
+│   │   ├── messaging.gateway.ts         # WebSocket gateway (Supabase Realtime bridge)
+│   │   └── dto/
+│   │
+│   ├── notifications/             # Cross-module
+│   │   ├── notifications.module.ts
+│   │   ├── notifications.controller.ts
+│   │   ├── notifications.service.ts
+│   │   ├── push.service.ts              # FCM integration
+│   │   └── dto/
+│   │
+│   ├── admin/                     # Module 10
+│   │   ├── admin.module.ts
+│   │   ├── admin.controller.ts
+│   │   ├── moderation.service.ts
+│   │   ├── reports.service.ts
+│   │   └── dto/
+│   │
+│   ├── jobs/                      # Background jobs (BullMQ / Supabase Edge Functions)
 │   │   ├── vaccineReminder.job.ts
 │   │   ├── medicationReminder.job.ts
 │   │   ├── storyCleanup.job.ts
@@ -174,8 +186,8 @@ petspot-backend/
 │   │   ├── compatibilityRefresh.job.ts
 │   │   └── trendingHashtags.job.ts
 │   │
-│   ├── app.ts                     # Express app setup, middleware chain, route mounting
-│   └── server.ts                  # HTTP server start + graceful shutdown handlers
+│   ├── app.module.ts              # Root NestJS module — imports all feature modules
+│   └── main.ts                    # Bootstrap: NestJS factory + graceful shutdown
 │
 ├── supabase/
 │   ├── migrations/                # SQL migration files (schema changes)
@@ -188,7 +200,7 @@ petspot-backend/
 │
 ├── tests/
 │   ├── unit/                      # Service-level tests (mocked Supabase)
-│   ├── integration/               # API route tests (supertest)
+│   ├── integration/               # API route tests (@nestjs/testing + supertest)
 │   └── fixtures/                  # Test data factories
 │
 ├── docker-compose.yml             # Local dev: Supabase local, Redis, S3 mock
@@ -199,35 +211,42 @@ petspot-backend/
 └── .env.example
 ```
 
-### MVC Flow — How a Request Travels
+### NestJS Request Lifecycle — How a Request Travels
 
 ```
   HTTP Request
        │
        ▼
-  ┌──────────────────────────────────────────────┐
-  │  MIDDLEWARE CHAIN                             │
-  │  auth → roles → rateLimit → validate(schema) │
-  └──────────────────┬───────────────────────────┘
-                     │
-                     ▼
+  ┌──────────────────────────────────────────────────────────┐
+  │  GUARDS (run before handler)                             │
+  │  AuthGuard (JWT via Supabase) → RolesGuard (RBAC)        │
+  └──────────────────────┬───────────────────────────────────┘
+                         │
+                         ▼
+  ┌──────────────────────────────────────────────────────────┐
+  │  PIPES (transform & validate input)                      │
+  │  ZodValidationPipe validates DTO body/query/params       │
+  └──────────────────────┬───────────────────────────────────┘
+                         │
+                         ▼
   ┌────────────────────────────────────┐
-  │  CONTROLLER (e.g., pets.controller)│
+  │  CONTROLLER (e.g., PetsController) │
+  │  @Controller('pets')               │
   │                                    │
-  │  • Extracts validated params/body  │
+  │  • Receives already-validated DTO  │
   │  • Calls service method            │
-  │  • Returns via sendSuccess() or    │
-  │    lets errors bubble to handler   │
+  │  • Returns plain object (interceptor wraps it) │
   └───────────────┬────────────────────┘
                   │
                   ▼
   ┌────────────────────────────────────┐
-  │  SERVICE (e.g., pets.service)      │
+  │  SERVICE (e.g., PetsService)       │
+  │  @Injectable()                     │
   │                                    │
   │  • All business logic lives here   │
   │  • Calls Supabase client for DB    │
   │  • Calls S3 utils for media        │
-  │  • Throws typed errors on failure  │
+  │  • Throws HttpException on failure │
   └───────────────┬────────────────────┘
                   │
                   ▼
@@ -239,18 +258,31 @@ petspot-backend/
   │  • Triggers = Model-layer side     │
   │    effects (counters, timestamps)  │
   └────────────────────────────────────┘
+                  │
+                  ▼
+  ┌──────────────────────────────────────────────────────────┐
+  │  INTERCEPTORS (post-handler, wrap response)              │
+  │  ResponseInterceptor → { status: 'success', data: ... }  │
+  └──────────────────────────────────────────────────────────┘
+                  │ (on error)
+                  ▼
+  ┌──────────────────────────────────────────────────────────┐
+  │  EXCEPTION FILTER (global error handler)                 │
+  │  HttpExceptionFilter → { status: 'error', code, message }│
+  └──────────────────────────────────────────────────────────┘
 ```
 
-### Key MVC Rules
+### Key NestJS Architecture Rules
 
-| Rule | Enforcement |
+| Rule | NestJS Enforcement |
 |---|---|
-| Controllers never touch the database directly | Controllers only call service methods |
-| Services never touch `req` or `res` objects | Services receive typed params, return typed data |
-| Validation happens before the controller | Zod middleware rejects malformed requests at the gate |
-| Errors are never swallowed silently | Services throw; the global `errorHandler` catches and wraps |
-| No cross-module imports of services | If Module A needs Module B's logic, it goes through B's public service API |
+| Controllers never touch the database directly | DI — controllers only inject and call service methods |
+| Services never touch `req` or `res` objects | Services are plain `@Injectable()` classes, no HTTP awareness |
+| Validation happens before the controller | `ZodValidationPipe` / `ValidationPipe` at global or param level |
+| Errors are never swallowed silently | Services throw `HttpException`; `HttpExceptionFilter` catches and wraps |
+| No cross-module imports of services | Module `exports` / `imports` array enforces explicit dependency graph |
 | Models are defined in SQL, not in code | Supabase migrations are the single source of truth for schema |
+| All responses follow the envelope pattern | `ResponseInterceptor` wraps every 2xx response automatically |
 
 ---
 

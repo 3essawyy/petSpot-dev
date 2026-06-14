@@ -531,12 +531,14 @@ GroupThread {
 
 ---
 
-## Module 9 — Auth & User Management
+#### Module 9a & 9b — Auth & Users
 
 ### Purpose
-Handles all identity, authentication, and account lifecycle concerns. The foundation everything else sits on.
+Provides identity verification, account security, and user profile management. This was originally a single module but has been split to enforce the Single Responsibility Principle:
+- **Module 9a (Auth)** handles identity, authentication, tokens, and security.
+- **Module 9b (Users)** handles the human owner's profile metadata and preferences.
 
-### Core Features
+### Core Features (Auth - 9a)
 
 **Registration:**
 - Email + password signup.
@@ -549,15 +551,23 @@ Handles all identity, authentication, and account lifecycle concerns. The founda
 - Remember device option.
 - Session management: view active sessions, log out from specific devices.
 
-**Profile Management:**
-- Edit display name, avatar, bio, city.
-- Change email / phone / password flows with re-verification.
-- Linked social accounts management.
-
 **Account Verification:**
 - Email verification (required before accessing key features).
 - Phone verification (required for Service Providers).
 - ID verification for breeders and vendors (document upload → manual or automated review).
+
+**Security:**
+- Two-factor authentication (TOTP or SMS).
+- Login anomaly detection (new device/location → alert email).
+- Rate limiting on login attempts.
+- Password strength enforcement.
+
+### Core Features (Users - 9b)
+
+**Profile Management:**
+- Edit display name, avatar, bio, city.
+- Change email / phone / password flows with re-verification.
+- Linked social accounts management.
 
 **Roles & Permissions:**
 - Role: Owner, Service Provider, Vendor, Moderator, Admin.
@@ -570,12 +580,6 @@ Handles all identity, authentication, and account lifecycle concerns. The founda
 - Account visibility (public / private).
 - Data export (download all your data — GDPR compliance).
 - Account deletion flow (soft delete with 30-day recovery window).
-
-**Security:**
-- Two-factor authentication (TOTP or SMS).
-- Login anomaly detection (new device/location → alert email).
-- Rate limiting on login attempts.
-- Password strength enforcement.
 
 ### Data Model
 ```

@@ -1,16 +1,12 @@
 import {
   Controller,
   Post,
-  Get,
-  Patch,
-  Delete,
   Body,
   Headers,
   UsePipes,
   UseGuards,
   HttpCode,
   HttpStatus,
-  Query,
 } from '@nestjs/common';
 import {
   ApiTags,
@@ -18,7 +14,6 @@ import {
   ApiResponse,
   ApiBearerAuth,
   ApiBody,
-  ApiQuery,
 } from '@nestjs/swagger';
 
 import { AuthService } from './auth.service';
@@ -31,10 +26,9 @@ import { SignupDto, SignupSchema } from './dto/signup.dto';
 import { LoginDto, LoginSchema } from './dto/login.dto';
 import { RefreshTokenDto, RefreshTokenSchema } from './dto/refresh-token.dto';
 import { ForgotPasswordDto, ForgotPasswordSchema, ResetPasswordDto, ResetPasswordSchema } from './dto/password.dto';
-import { UpdateProfileDto, UpdateProfileSchema } from './dto/update-profile.dto';
 import { SendPhoneOtpDto, SendPhoneOtpSchema, VerifyPhoneOtpDto, VerifyPhoneOtpSchema } from './dto/phone-otp.dto';
 import { VerifyEmailDto, VerifyEmailSchema } from './dto/verify-email.dto';
-import { AvatarUploadDto, AvatarUploadSchema, DeleteAccountDto, DeleteAccountSchema, DeviceTokenDto, DeviceTokenSchema, LogoutDto, LogoutSchema } from './dto/misc.dto';
+import { LogoutDto, LogoutSchema } from './dto/misc.dto';
 
 import {
   SignupApiDto,
@@ -44,20 +38,14 @@ import {
   ResetPasswordApiDto,
   VerifyEmailApiDto,
   LogoutApiDto,
-  UpdateProfileApiDto,
-  AvatarUploadApiDto,
   SendPhoneOtpApiDto,
   VerifyPhoneOtpApiDto,
-  DeviceTokenApiDto,
-  DeleteAccountApiDto,
 } from './swagger/auth.swagger.dto';
 
 import {
   SignupResponseSchema,
   LoginResponseSchema,
   RefreshResponseSchema,
-  MeResponseSchema,
-  AvatarUploadResponseSchema,
   MessageResponseSchema,
   ValidationErrorSchema,
   UnauthorizedSchema,
@@ -173,7 +161,7 @@ export class AuthController {
   @ApiOperation({
     summary: 'Verify email address via OTP token',
     description:
-      'Verifies the user\'s email using the `token` from the Supabase verification email. ' +
+      "Verifies the user's email using the `token` from the Supabase verification email. " +
       'The email contains a link like: `https://your-app.com/auth/verify?token_hash=<token>&type=email`. ' +
       'Extract `token_hash` as the `token` field.',
   })
@@ -218,55 +206,6 @@ export class AuthController {
     return this.authService.logout(user.id, token, dto.all_devices ?? false);
   }
 
-  @Get('me')
-  @UseGuards(AuthGuard)
-  @ApiBearerAuth('access-token')
-  @ApiOperation({
-    summary: 'Get the authenticated user\'s profile',
-    description: 'Returns the full profile record from the `profiles` table for the currently authenticated user.',
-  })
-  @ApiResponse({ status: 200, description: 'Full profile object', schema: MeResponseSchema })
-  @ApiResponse({ status: 401, description: 'Unauthorized', schema: UnauthorizedSchema })
-  @ApiResponse({ status: 404, description: 'Profile not found (edge case — profile row missing)' })
-  getMe(@CurrentUser() user: AuthUser) {
-    return this.authService.getMe(user.id);
-  }
-
-  @Patch('me')
-  @UseGuards(AuthGuard)
-  @ApiBearerAuth('access-token')
-  @ApiOperation({
-    summary: 'Update the authenticated user\'s profile',
-    description: 'Partially updates the profile. At least one field must be provided. All fields are optional.',
-  })
-  @ApiBody({ type: UpdateProfileApiDto })
-  @ApiResponse({ status: 200, description: 'Updated profile', schema: MeResponseSchema })
-  @ApiResponse({ status: 400, description: 'Validation error or no fields provided', schema: ValidationErrorSchema })
-  @ApiResponse({ status: 401, description: 'Unauthorized', schema: UnauthorizedSchema })
-  @UsePipes(new ZodValidationPipe(UpdateProfileSchema))
-  updateMe(@CurrentUser() user: AuthUser, @Body() dto: UpdateProfileDto) {
-    return this.authService.updateProfile(user.id, dto);
-  }
-
-  @Post('upload-avatar')
-  @HttpCode(HttpStatus.OK)
-  @UseGuards(AuthGuard)
-  @ApiBearerAuth('access-token')
-  @ApiOperation({
-    summary: 'Get a pre-signed URL to upload an avatar',
-    description:
-      'Returns a signed upload URL for Supabase Storage and the final CDN URL. ' +
-      '**Workflow:** Call this → PUT the image binary to `upload_url` → call PATCH /auth/me with `avatar_url` set to `cdn_url`.',
-  })
-  @ApiBody({ type: AvatarUploadApiDto })
-  @ApiResponse({ status: 200, description: 'Signed upload URL + CDN URL', schema: AvatarUploadResponseSchema })
-  @ApiResponse({ status: 400, description: 'Validation error', schema: ValidationErrorSchema })
-  @ApiResponse({ status: 401, description: 'Unauthorized', schema: UnauthorizedSchema })
-  @UsePipes(new ZodValidationPipe(AvatarUploadSchema))
-  uploadAvatar(@CurrentUser() user: AuthUser, @Body() dto: AvatarUploadDto) {
-    return this.authService.getAvatarUploadUrl(user.id, dto);
-  }
-
   @Post('phone/send-otp')
   @HttpCode(HttpStatus.OK)
   @UseGuards(AuthGuard)
@@ -304,70 +243,5 @@ export class AuthController {
   @UsePipes(new ZodValidationPipe(VerifyPhoneOtpSchema))
   verifyPhoneOtp(@CurrentUser() user: AuthUser, @Body() dto: VerifyPhoneOtpDto) {
     return this.authService.verifyPhoneOtp(user.id, dto);
-  }
-
-  @Post('device-token')
-  @HttpCode(HttpStatus.OK)
-  @UseGuards(AuthGuard)
-  @ApiBearerAuth('access-token')
-  @ApiOperation({
-    summary: 'Register an FCM device token for push notifications',
-    description:
-      'Stores the Firebase Cloud Messaging device token in the user\'s profile. ' +
-      'Called by the mobile app after FCM registration. Upserts by token — safe to call on every app launch.',
-  })
-  @ApiBody({ type: DeviceTokenApiDto })
-  @ApiResponse({
-    status: 200,
-    description: 'Device token registered',
-    schema: MessageResponseSchema('Device token registered'),
-  })
-  @ApiResponse({ status: 401, description: 'Unauthorized', schema: UnauthorizedSchema })
-  @UsePipes(new ZodValidationPipe(DeviceTokenSchema))
-  registerDeviceToken(@CurrentUser() user: AuthUser, @Body() dto: DeviceTokenDto) {
-    return this.authService.registerDeviceToken(user.id, dto);
-  }
-
-  @Delete('device-token')
-  @HttpCode(HttpStatus.OK)
-  @UseGuards(AuthGuard)
-  @ApiBearerAuth('access-token')
-  @ApiOperation({
-    summary: 'Remove an FCM device token',
-    description: 'Removes a specific FCM token from the profile. Call this when logging out from a specific device.',
-  })
-  @ApiQuery({ name: 'token', required: true, description: 'The FCM token to remove', example: 'fcm-token-string' })
-  @ApiResponse({
-    status: 200,
-    description: 'Device token removed',
-    schema: MessageResponseSchema('Device token removed'),
-  })
-  @ApiResponse({ status: 401, description: 'Unauthorized', schema: UnauthorizedSchema })
-  removeDeviceToken(@CurrentUser() user: AuthUser, @Query('token') token: string) {
-    return this.authService.removeDeviceToken(user.id, token);
-  }
-
-  @Delete('account')
-  @HttpCode(HttpStatus.OK)
-  @UseGuards(AuthGuard)
-  @ApiBearerAuth('access-token')
-  @ApiOperation({
-    summary: 'Soft-delete account (recoverable within 30 days)',
-    description:
-      'Sets `is_active = false` and `deleted_at = now()` on the profile. ' +
-      'The account is not immediately purged — there is a 30-day recovery window. ' +
-      '**This action cannot be undone after 30 days.**',
-  })
-  @ApiBody({ type: DeleteAccountApiDto })
-  @ApiResponse({
-    status: 200,
-    description: 'Account scheduled for deletion',
-    schema: MessageResponseSchema('Account scheduled for deletion. You have 30 days to recover.'),
-  })
-  @ApiResponse({ status: 400, description: 'Missing or invalid confirm field', schema: ValidationErrorSchema })
-  @ApiResponse({ status: 401, description: 'Unauthorized', schema: UnauthorizedSchema })
-  @UsePipes(new ZodValidationPipe(DeleteAccountSchema))
-  deleteAccount(@CurrentUser() user: AuthUser, @Body() dto: DeleteAccountDto) {
-    return this.authService.deleteAccount(user.id, dto);
   }
 }

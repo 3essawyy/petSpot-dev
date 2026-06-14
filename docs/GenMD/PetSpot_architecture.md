@@ -68,6 +68,34 @@ petspot-backend/
 │   │   └── env.ts                 # Environment variable validation (zod)
 │   │
 │   ├── common/                    # Shared cross-cutting concerns — not a dumping ground
+│   ├── auth/                      # Module 9a — pure authentication (identity & tokens)
+│   │   ├── auth.module.ts               # Wires controller + service, declares providers
+│   │   ├── auth.controller.ts           # @Controller('auth') — 9 auth-only endpoints
+│   │   ├── auth.service.ts              # @Injectable() — authentication business logic only
+│   │   ├── dto/                         # Zod schemas for auth flows
+│   │   │   ├── signup.dto.ts
+│   │   │   ├── login.dto.ts
+│   │   │   ├── refresh-token.dto.ts
+│   │   │   ├── password.dto.ts
+│   │   │   ├── phone-otp.dto.ts
+│   │   │   ├── verify-email.dto.ts
+│   │   │   └── misc.dto.ts              # LogoutSchema only
+│   │   └── swagger/                     # Swagger/OpenAPI doc classes (auth flows)
+│   │       ├── auth.swagger.dto.ts
+│   │       └── auth.swagger.schemas.ts
+│   │
+│   ├── users/                     # Module 9b — user profile management
+│   │   ├── users.module.ts              # Wires controller + service
+│   │   ├── users.controller.ts          # @Controller('users') — 6 profile endpoints
+│   │   ├── users.service.ts             # @Injectable() — profile CRUD business logic
+│   │   ├── dto/                         # Zod schemas for profile operations
+│   │   │   ├── update-profile.dto.ts
+│   │   │   └── user-misc.dto.ts         # AvatarUpload, DeleteAccount, DeviceToken schemas
+│   │   └── swagger/                     # Swagger/OpenAPI doc classes (profile operations)
+│   │       ├── users.swagger.dto.ts
+│   │       └── users.swagger.schemas.ts
+│   │
+│   ├── common/                    # Shared cross-cutting concerns — not a dumping ground
 │   │   ├── guards/
 │   │   │   ├── auth.guard.ts            # JWT verification via Supabase (replaces auth middleware)
 │   │   │   └── roles.guard.ts           # Role-based access control guard
@@ -80,24 +108,13 @@ petspot-backend/
 │   │   │   └── current-user.decorator.ts # @CurrentUser() param decorator
 │   │   ├── pipes/
 │   │   │   └── zod-validation.pipe.ts   # Zod-based validation pipe (used on controller params)
+│   │   ├── types/
+│   │   │   ├── envelope.types.ts        # ApiResponse<T>, ApiError types
+│   │   │   └── pagination.types.ts      # PaginatedResult<T>
 │   │   └── utils/
 │   │       ├── upload.util.ts            # S3 presigned URL generation (UUID naming)
 │   │       ├── pagination.util.ts        # Cursor-based pagination helpers
 │   │       └── geo.util.ts              # PostGIS query builders
-│   │
-│   ├── common/types/
-│   │   ├── envelope.types.ts         # ApiResponse<T>, ApiError types
-│   │   └── pagination.types.ts       # PaginatedResult<T>
-│   │
-│   ├── auth/                      # Module 9 — self-contained NestJS module
-│   │   ├── auth.module.ts               # Wires controller + service, declares providers
-│   │   ├── auth.controller.ts           # @Controller('auth') — HTTP layer only
-│   │   ├── auth.service.ts              # @Injectable() — all business logic
-│   │   ├── dto/                         # Data Transfer Objects (class-validator or Zod)
-│   │   │   ├── signup.dto.ts
-│   │   │   ├── login.dto.ts
-│   │   │   └── update-profile.dto.ts
-│   │   └── auth.types.ts                # Module-specific TypeScript interfaces
 │   │
 │   ├── pets/                      # Module 1
 │   │   ├── pets.module.ts
@@ -211,7 +228,43 @@ petspot-backend/
 └── .env.example
 ```
 
+### Auth vs. Users — Module Split (Decision Record)
+
+> **Decision date**: June 2026
+> **Status**: Implemented
+
+Module 9 (originally "Auth & User Management") has been split into two separate NestJS modules following the **Single Responsibility Principle**:
+
+| Module | Path prefix | Responsibility | Endpoints |
+|---|---|---|---|
+| `auth` (9a) | `POST /api/v1/auth/*` | Identity verification & token lifecycle | 9 |
+| `users` (9b) | `GET/PATCH/DELETE /api/v1/users/*` | Human user profile CRUD | 6 |
+
+**Auth module endpoints** (identity & tokens — mostly public):
+- `POST /auth/signup` — register new account
+- `POST /auth/login` — authenticate, receive tokens
+- `POST /auth/refresh` — rotate access/refresh tokens
+- `POST /auth/logout` — destroy session(s)
+- `POST /auth/forgot-password` — send reset email
+- `POST /auth/reset-password` — apply new password
+- `POST /auth/verify-email` — confirm email OTP
+- `POST /auth/phone/send-otp` — send SMS code
+- `POST /auth/phone/verify-otp` — verify SMS code *(updates profile as a side-effect)*
+
+**Users module endpoints** (profile management — all authenticated):
+- `GET /users/me` — fetch own profile
+- `PATCH /users/me` — update display_name, bio, location, preferences
+- `POST /users/me/avatar` — get pre-signed upload URL for avatar image
+- `POST /users/me/device-token` — register FCM push token
+- `DELETE /users/me/device-token` — remove FCM push token
+- `DELETE /users/me/account` — soft-delete account (30-day recovery window)
+
+**Design rule**: Both modules read/write the same `profiles` table. Auth owns the `signup()` flow which creates the profile row as a side-effect of registration. Users owns all post-signup profile operations.
+
+---
+
 ### NestJS Request Lifecycle — How a Request Travels
+
 
 ```
   HTTP Request

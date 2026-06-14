@@ -467,7 +467,7 @@ CREATE TRIGGER trg_profiles_updated_at BEFORE UPDATE ON profiles
 
 ---
 
-### C. API Endpoints
+### C1. API Endpoints — Auth Module (9a)
 
 Base path: `/api/v1/auth`
 
@@ -561,50 +561,54 @@ All auth endpoints use `authLimiter` rate limiter (5 req/15min per IP).
   2. Update `profiles.phone = phone, is_verified = true`
 - **Response 200**: `{ "message": "Phone verified successfully" }`
 
-#### `GET /auth/me`
+---
+
+### C2. API Endpoints — Users Module (9b)
+
+Base path: `/api/v1/users`
+
+#### `GET /users/me`
 - **Auth**: Required (Bearer)
-- **Flow**: `authController.getMe` → `authService.getMe`
+- **Flow**: `usersController.getMe` → `usersService.getMe`
   1. Fetch `profiles` row where `id = req.user.id`
   2. Include pet count, follower counts
 - **Response 200**: Full profile object
 
-#### `PATCH /auth/me`
+#### `PATCH /users/me`
 - **Auth**: Required (Bearer)
 - **Body**: `{ display_name?, bio?, avatar_url?, location_city?, notification_preferences? }`
-- **Flow**: `authService.updateProfile`
+- **Flow**: `usersService.updateProfile`
   1. Update `profiles` row
   2. Return updated profile
 - **Response 200**: Updated profile object
 
-#### `POST /auth/upload-avatar`
+#### `POST /users/me/avatar`
 - **Auth**: Required (Bearer)
 - **Middleware**: `uploadLimiter`
 - **Body**: `{ mime_type: 'image/jpeg' | 'image/webp' | 'image/png' }`
-- **Flow**: `authService.getAvatarUploadUrl`
+- **Flow**: `usersService.getAvatarUploadUrl`
   1. Call `generatePresignedUploadUrl('avatars', req.user.id, 'profile', mimeType)`
   2. Return pre-signed S3 upload URL + final CDN URL
-- **Response 200**: `{ upload_url, cdn_url }` — client uploads directly to S3, then calls PATCH /auth/me with avatar_url
+- **Response 200**: `{ upload_url, cdn_url }` — client uploads directly to S3, then calls PATCH /users/me with avatar_url
 
-#### `POST /auth/2fa/setup`
+#### `POST /users/me/device-token`
 - **Auth**: Required (Bearer)
-- **Flow**: `authService.setup2FA`
-  1. Generate TOTP secret
-  2. Store encrypted in `profiles.two_factor_secret`
-  3. Return QR code URI for authenticator app
-- **Response 200**: `{ qr_uri, secret }`
+- **Body**: `{ token: string, platform: 'ios' | 'android' | 'web' }`
+- **Flow**: `usersService.registerDeviceToken`
+  1. Upsert token into `profiles.device_tokens`
+- **Response 200**: `{ "message": "Token registered" }`
 
-#### `POST /auth/2fa/verify`
+#### `DELETE /users/me/device-token`
 - **Auth**: Required (Bearer)
-- **Body**: `{ totp_code }`
-- **Flow**: `authService.verify2FA`
-  1. Validate TOTP code against stored secret
-  2. Set `profiles.two_factor_enabled = true`
-- **Response 200**: `{ "message": "2FA enabled" }`
+- **Body**: `{ token: string }`
+- **Flow**: `usersService.removeDeviceToken`
+  1. Remove token from `profiles.device_tokens`
+- **Response 200**: `{ "message": "Token removed" }`
 
-#### `DELETE /auth/account`
+#### `DELETE /users/me/account`
 - **Auth**: Required (Bearer)
 - **Body**: `{ confirm: true }`
-- **Flow**: `authService.deleteAccount`
+- **Flow**: `usersService.deleteAccount`
   1. Set `profiles.is_active = false` — soft delete
   2. Schedule hard delete after 30 days via Edge Function / pg_cron
 - **Response 200**: `{ "message": "Account scheduled for deletion. You have 30 days to recover." }`
@@ -625,18 +629,20 @@ All auth endpoints use `authLimiter` rate limiter (5 req/15min per IP).
    - Check `profiles.is_suspended` — if true, return `ACCOUNT_SUSPENDED` error with suspension details
    - On success, update `last_login_at`
 
-3. **`getMe(userId)`**:
-   - Join `profiles` with a count of pets (or use `profiles.pet_count` denormalized counter)
-   - Strip sensitive fields: `two_factor_secret`, `device_tokens` raw data
-
-4. **Device token management** (called by mobile app after FCM registration):
-   - `registerDeviceToken(userId, token, platform)` — upsert into `profiles.device_tokens` jsonb array
-   - `removeDeviceToken(userId, token)` — filter out on logout
-
-5. **Edge cases**:
+3. **Edge cases**:
    - Social login (Google/Apple/Facebook): handled by Supabase Auth OAuth flow. Backend needs to handle the Supabase callback and ensure `profiles` row exists (create if first login).
    - If email is already used with a different auth_provider → return `EMAIL_PROVIDER_MISMATCH` error
    - Password strength: enforce at Zod layer (`min(8)`, at least 1 uppercase, 1 number)
+
+**`src/modules/users/users.service.ts`**:
+
+1. **`getMe(userId)`**:
+   - Join `profiles` with a count of pets (or use `profiles.pet_count` denormalized counter)
+   - Strip sensitive fields: `two_factor_secret`, `device_tokens` raw data
+
+2. **Device token management** (called by mobile app after FCM registration):
+   - `registerDeviceToken(userId, token, platform)` — upsert into `profiles.device_tokens` jsonb array
+   - `removeDeviceToken(userId, token)` — filter out on logout
 
 ---
 
@@ -1971,49 +1977,67 @@ async function sendPush(recipientId: string, payload: FCMPayload): Promise<void>
 ### 🗄️ Database — Phase 1
 
 - [ ] Enable extensions: `pgcrypto`, `postgis`, `pg_trgm` in Supabase dashboard
-- [ ] Write `supabase/migrations/001_auth_profiles.sql` — profiles + auth enums
-- [ ] Write `supabase/migrations/002_auth_tokens.sql` — refresh_tokens
-- [ ] Write `supabase/migrations/003_verification_requests.sql`
-- [ ] Write `supabase/migrations/004_breeds.sql` — breeds table + pet enums
-- [ ] Write `supabase/migrations/005_pets.sql` — pets table + PostGIS index
-- [ ] Write `supabase/migrations/006_social_graph.sql` — follows, blocks + triggers
-- [ ] Write `supabase/migrations/007_posts.sql` — posts, stories, comments, likes, saves
-- [ ] Write `supabase/migrations/008_communities.sql` — communities, members, posts, challenges
-- [ ] Write `supabase/migrations/009_matchmaking.sql` — swipes, matches, playdates, breeding_inquiries
-- [ ] Write `supabase/migrations/010_messaging.sql` — threads, messages, thread_settings + deferred FK on matches
-- [ ] Write `supabase/migrations/011_notifications.sql` — notifications table
-- [ ] Write `supabase/migrations/012_triggers.sql` — all helper functions and triggers (updated_at, counters)
-- [ ] Write RLS policies for all Phase 1 tables (profiles, pets, posts, comments, likes, follows, threads, messages, matches, swipes, notifications)
+- [ ] Review existing `supabase/migrations/001_extensions_and_enums.sql`
+- [ ] Review existing `supabase/migrations/002_auth_and_profiles.sql`
+- [ ] Review existing `supabase/migrations/003_pet_profiles.sql`
+- [ ] Review existing `supabase/migrations/004_social_and_threads.sql`
+- [ ] Review existing `supabase/migrations/005_matchmaking.sql`
+- [ ] Review existing `supabase/migrations/006_messaging.sql`
+- [ ] Review existing `supabase/migrations/007_remaining_modules.sql`
+- [ ] Ensure RLS policies and Triggers are fully defined in all migration files
 - [ ] Write `supabase/seed.sql` — breeds data (50+ breeds), feature flags, test user + pet
 - [ ] Run migrations locally: `npx supabase db reset`
 - [ ] Verify all tables + indexes created correctly in Supabase Studio
 
 ---
 
-### 🔐 Module: Auth (Module 9)
+### 🖥️ Frontend — Auth & Users Phase
+- [ ] Scaffold Next.js (App Router) project in `petspot-frontend/`
+- [ ] Configure Tailwind CSS + shadcn/ui
+- [ ] Implement UI: Signup / Login / Forgot Password pages
+- [ ] Implement UI: Profile Settings (Avatar upload, bio, display name)
+- [ ] Integrate Supabase Auth SSR (Server-Side Rendering) helpers
+- [ ] Connect frontend to backend `auth` and `users` REST APIs
 
-- [ ] `src/modules/auth/auth.validation.ts` — Zod schemas (signup, login, refresh, OTP, 2FA, updateProfile)
-- [ ] `src/modules/auth/auth.types.ts` — TypeScript types derived from Zod schemas
-- [ ] `src/modules/auth/auth.service.ts`:
-  - [ ] `signup()` — Supabase signUp + profile insert
-  - [ ] `login()` — Supabase signIn + is_active/is_suspended check + last_login_at update
-  - [ ] `refreshToken()` — Supabase refreshSession
-  - [ ] `logout()` — Supabase signOut + optional all-devices token revocation
-  - [ ] `forgotPassword()` — Supabase resetPasswordForEmail
-  - [ ] `resetPassword()` — Supabase updateUser
-  - [ ] `sendPhoneOtp()` — Supabase OTP
-  - [ ] `verifyPhoneOtp()` — Supabase verify OTP + update profile
-  - [ ] `getMe()` — fetch profile by ID
-  - [ ] `updateProfile()` — partial profile update
-  - [ ] `getAvatarUploadUrl()` — S3 presigned URL
-  - [ ] `setup2FA()` — TOTP secret generation
-  - [ ] `verify2FA()` — TOTP code validation
-  - [ ] `deleteAccount()` — soft delete (is_active = false)
-  - [ ] `registerDeviceToken()` — FCM token management
-- [ ] `src/modules/auth/auth.controller.ts` — route handlers (call service, return sendSuccess)
-- [ ] `src/modules/auth/auth.routes.ts` — Express router + Swagger JSDoc for all auth endpoints
+---
+
+### 🔐 Module: Auth (Module 9a)
+
+- [x] `src/modules/auth/dto/misc.dto.ts` — Zod schemas (LogoutSchema only)
+- [x] `src/modules/auth/swagger/auth.swagger.dto.ts` — Swagger DTOs
+- [x] `src/modules/auth/swagger/auth.swagger.schemas.ts` — Swagger responses
+- [x] `src/modules/auth/auth.service.ts`:
+  - [x] `signup()` — Supabase signUp + profile insert
+  - [x] `login()` — Supabase signIn + is_active/is_suspended check + last_login_at update
+  - [x] `refreshToken()` — Supabase refreshSession
+  - [x] `logout()` — Supabase signOut + optional all-devices token revocation
+  - [x] `forgotPassword()` — Supabase resetPasswordForEmail
+  - [x] `resetPassword()` — Supabase updateUser
+  - [x] `sendPhoneOtp()` — Supabase OTP
+  - [x] `verifyPhoneOtp()` — Supabase verify OTP + update profile
+- [x] `src/modules/auth/auth.controller.ts` — route handlers
+- [x] `src/modules/auth/auth.module.ts` — NestJS module
 - [ ] Unit tests: `tests/unit/auth.service.test.ts`
 - [ ] Integration tests: `tests/integration/auth.routes.test.ts`
+
+---
+
+### 👤 Module: Users (Module 9b)
+
+- [x] `src/modules/users/dto/update-profile.dto.ts` + `user-misc.dto.ts`
+- [x] `src/modules/users/swagger/users.swagger.dto.ts`
+- [x] `src/modules/users/swagger/users.swagger.schemas.ts`
+- [x] `src/modules/users/users.service.ts`:
+  - [x] `getMe()` — fetch profile by ID
+  - [x] `updateProfile()` — partial profile update
+  - [x] `getAvatarUploadUrl()` — S3 presigned URL
+  - [x] `registerDeviceToken()` — FCM token management
+  - [x] `removeDeviceToken()` — FCM token management
+  - [x] `deleteAccount()` — soft delete (is_active = false)
+- [x] `src/modules/users/users.controller.ts` — route handlers
+- [x] `src/modules/users/users.module.ts` — NestJS module
+- [ ] Unit tests: `tests/unit/users.service.test.ts`
+- [ ] Integration tests: `tests/integration/users.routes.test.ts`
 
 ---
 

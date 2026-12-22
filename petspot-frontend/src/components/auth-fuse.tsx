@@ -1,432 +1,475 @@
 "use client";
 
 import * as React from "react";
-import { useState, useId, useEffect } from "react";
+import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
-import { Slot } from "@radix-ui/react-slot";
-import * as LabelPrimitive from "@radix-ui/react-label";
-import { cva, type VariantProps } from "class-variance-authority";
-import { Eye, EyeOff } from "lucide-react";
-import { clsx, type ClassValue } from "clsx";
-import { twMerge } from "tailwind-merge";
+import Link from "next/link";
+import { GoogleLogin } from "@react-oauth/google";
+import { useAuth } from "@/lib/auth-context";
+import { ArrowLeft, Check, Sparkles } from "lucide-react";
 
-function cn(...inputs: ClassValue[]) {
-  return twMerge(clsx(inputs));
-}
+export function AuthUI({ defaultIsSignIn = true }: { defaultIsSignIn?: boolean }) {
+  const [isSignIn, setIsSignIn] = useState(defaultIsSignIn);
+  const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [isGatewayView, setIsGatewayView] = useState(false);
+  const [registeredEmail, setRegisteredEmail] = useState("");
+  const [cooldown, setCooldown] = useState(0);
+  const [resendStatus, setResendStatus] = useState("");
 
-export interface TypewriterProps {
-  text: string | string[];
-  speed?: number;
-  cursor?: string;
-  loop?: boolean;
-  deleteSpeed?: number;
-  delay?: number;
-  className?: string;
-}
-
-export function Typewriter({
-  text,
-  speed = 100,
-  cursor = "|",
-  loop = false,
-  deleteSpeed = 50,
-  delay = 1500,
-  className,
-}: TypewriterProps) {
-  const [displayText, setDisplayText] = useState("");
-  const [currentIndex, setCurrentIndex] = useState(0);
-  const [isDeleting, setIsDeleting] = useState(false);
-  const [textArrayIndex, setTextArrayIndex] = useState(0);
-
-  const textArray = Array.isArray(text) ? text : [text];
-  const currentText = textArray[textArrayIndex] || "";
+  const router = useRouter();
+  const { refreshUser } = useAuth();
 
   useEffect(() => {
-    if (!currentText) return;
+    let timer: NodeJS.Timeout;
+    if (cooldown > 0) {
+      timer = setTimeout(() => setCooldown((prev) => prev - 1), 1000);
+    }
+    return () => clearTimeout(timer);
+  }, [cooldown]);
 
-    const timeout = setTimeout(
-      () => {
-        if (!isDeleting) {
-          if (currentIndex < currentText.length) {
-            setDisplayText((prev) => prev + currentText[currentIndex]);
-            setCurrentIndex((prev) => prev + 1);
-          } else if (loop) {
-            setTimeout(() => setIsDeleting(true), delay);
-          }
-        } else {
-          if (displayText.length > 0) {
-            setDisplayText((prev) => prev.slice(0, -1));
-          } else {
-            setIsDeleting(false);
-            setCurrentIndex(0);
-            setTextArrayIndex((prev) => (prev + 1) % textArray.length);
-          }
-        }
-      },
-      isDeleting ? deleteSpeed : speed,
-    );
-
-    return () => clearTimeout(timeout);
-  }, [
-    currentIndex,
-    isDeleting,
-    currentText,
-    loop,
-    speed,
-    deleteSpeed,
-    delay,
-    displayText,
-    text,
-  ]);
-
-  return (
-    <span className={className}>
-      {displayText}
-      <span className="animate-pulse">{cursor}</span>
-    </span>
-  );
-}
-
-const labelVariants = cva(
-  "text-base font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70"
-);
-
-const Label = React.forwardRef<
-  React.ElementRef<typeof LabelPrimitive.Root>,
-  React.ComponentPropsWithoutRef<typeof LabelPrimitive.Root> &
-    VariantProps<typeof labelVariants>
->(({ className, ...props }, ref) => (
-  <LabelPrimitive.Root
-    ref={ref}
-    className={cn(labelVariants(), className)}
-    {...props}
-  />
-));
-Label.displayName = LabelPrimitive.Root.displayName;
-
-const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-base font-medium ring-offset-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-5 [&_svg]:shrink-0",
-  {
-    variants: {
-      variant: {
-        default: "bg-primary text-primary-foreground hover:bg-primary/90",
-        destructive: "bg-destructive text-destructive-foreground hover:bg-destructive/90",
-        outline: "border border-input dark:border-input/50 bg-background hover:bg-accent hover:text-accent-foreground",
-        secondary: "bg-secondary text-secondary-foreground hover:bg-secondary/80",
-        ghost: "hover:bg-accent hover:text-accent-foreground",
-        link: "text-primary-foreground/60 underline-offset-4 hover:underline",
-      },
-      size: {
-        default: "h-11 px-4 py-2",
-        sm: "h-10 rounded-md px-3",
-        lg: "h-14 rounded-md px-8 text-base",
-        icon: "h-10 w-10",
-      },
-    },
-    defaultVariants: {
-      variant: "default",
-      size: "default",
-    },
-  }
-);
-interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement>, VariantProps<typeof buttonVariants> {
-  asChild?: boolean;
-}
-const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
-  ({ className, variant, size, asChild = false, ...props }, ref) => {
-    const Comp = asChild ? Slot : "button";
-    return <Comp className={cn(buttonVariants({ variant, size, className }))} ref={ref} {...props} />;
-  }
-);
-Button.displayName = "Button";
-
-const Input = React.forwardRef<HTMLInputElement, React.ComponentProps<"input">>(
-  ({ className, type, ...props }, ref) => {
-    return (
-      <input
-        type={type}
-        className={cn(
-          "flex h-11 w-full rounded-lg border border-input dark:border-input/50 bg-background px-4 py-3 text-base text-foreground shadow-sm shadow-black/5 transition-shadow placeholder:text-muted-foreground/70 focus-visible:bg-accent focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50",
-          className
-        )}
-        ref={ref}
-        {...props}
-      />
-    );
-  }
-);
-Input.displayName = "Input";
-
-export interface PasswordInputProps extends React.InputHTMLAttributes<HTMLInputElement> {
-    label?: string;
-}
-const PasswordInput = React.forwardRef<HTMLInputElement, PasswordInputProps>(
-  ({ className, label, ...props }, ref) => {
-    const id = useId();
-    const [showPassword, setShowPassword] = useState(false);
-    const togglePasswordVisibility = () => setShowPassword((prev) => !prev);
-    return (
-      <div className="grid w-full items-center gap-2">
-        {label && <Label htmlFor={id}>{label}</Label>}
-        <div className="relative">
-          <Input id={id} type={showPassword ? "text" : "password"} className={cn("pe-10", className)} ref={ref} {...props} />
-          <button type="button" onClick={togglePasswordVisibility} className="absolute inset-y-0 end-0 flex h-full w-12 items-center justify-center text-muted-foreground/80 transition-colors hover:text-foreground focus-visible:text-foreground focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50" aria-label={showPassword ? "Hide password" : "Show password"}>
-            {showPassword ? (<EyeOff className="size-5" aria-hidden="true" />) : (<Eye className="size-5" aria-hidden="true" />)}
-          </button>
-        </div>
-      </div>
-    );
-  }
-);
-PasswordInput.displayName = "PasswordInput";
-
-function SignInForm() {
-  const router = useRouter();
-  const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState('');
-
-  const handleSignIn = async (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
+  const handleSignIn = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
     setIsLoading(true);
-    setError('');
+    setError("");
 
-    const formData = new FormData(event.currentTarget);
-    const email = formData.get('email');
-    const password = formData.get('password');
+    const formData = new FormData(e.currentTarget);
+    const email = formData.get("email");
+    const password = formData.get("password");
 
     try {
-      const res = await fetch('/api/auth/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+      const res = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email, password }),
       });
       const data = await res.json();
-      
+
       if (!res.ok) {
-        throw new Error(data.message || 'Failed to sign in');
+        throw new Error(data.message || "Failed to sign in");
       }
-      
-      router.push('/');
-      router.refresh();
-    } catch (err: any) {
-      setError(err.message);
+
+      await refreshUser();
+      window.location.href = "/pets";
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "An error occurred");
     } finally {
       setIsLoading(false);
     }
   };
 
-  return (
-    <form onSubmit={handleSignIn} autoComplete="on" className="flex flex-col gap-8">
-      <div className="flex flex-col items-center gap-2 text-center">
-        <h1 className="text-3xl font-bold">Sign in to your account</h1>
-        <p className="text-balance text-base text-muted-foreground">Enter your email below to sign in</p>
-      </div>
-      <div className="grid gap-4">
-        {error && <div className="text-sm font-medium text-destructive text-center bg-destructive/10 p-3 rounded-md">{error}</div>}
-        <div className="grid gap-2"><Label htmlFor="email">Email</Label><Input id="email" name="email" type="email" placeholder="m@example.com" required autoComplete="email" disabled={isLoading} /></div>
-        <PasswordInput name="password" label="Password" required autoComplete="current-password" placeholder="Password" disabled={isLoading} />
-        <Button type="submit" disabled={isLoading} className="mt-2 bg-foreground text-background hover:bg-foreground/90">
-          {isLoading ? 'Signing In...' : 'Sign In'}
-        </Button>
-      </div>
-    </form>
-  );
-}
-
-function SignUpForm() {
-  const [accountType, setAccountType] = useState('pet_owner');
-  const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState('');
-  const [success, setSuccess] = useState('');
-
-  const handleSignUp = async (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
+  const handleSignUp = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
     setIsLoading(true);
-    setError('');
-    setSuccess('');
+    setError("");
 
-    const formData = new FormData(event.currentTarget);
-    const password = formData.get('password') as string;
-    const confirmPassword = formData.get('confirm-password') as string;
+    const formData = new FormData(e.currentTarget);
+    const emailStr = ((formData.get("email") as string) || "").trim();
+    const username = ((formData.get("username") as string) || "").trim();
+    const password = formData.get("password") as string;
+    const confirmPassword = formData.get("confirmPassword") as string;
+    const name = formData.get("name") as string;
+    let rawPhone = ((formData.get("phone") as string) || "").trim();
 
     if (password !== confirmPassword) {
-      setError('Passwords do not match');
+      setError("Passwords do not match");
       setIsLoading(false);
       return;
     }
 
-    const payload = {
-      email: formData.get('email'),
-      password,
-      display_name: formData.get('name'),
-      account_type: accountType,
-      phone: formData.get('phone'),
-    };
+    if (rawPhone) {
+      if (rawPhone.startsWith("0")) {
+        rawPhone = "+20" + rawPhone.substring(1);
+      } else if (!rawPhone.startsWith("+20")) {
+        rawPhone = "+20" + rawPhone;
+      }
+    }
 
     try {
-      const res = await fetch('/api/auth/signup', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
+      const res = await fetch("/api/auth/signup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: emailStr,
+          username,
+          password,
+          display_name: name,
+          account_type: "pet_owner",
+          phone: rawPhone || undefined,
+        }),
       });
       const data = await res.json();
-      
+
       if (!res.ok) {
-        const msg = data.message || 'Failed to sign up';
-        throw new Error(Array.isArray(msg) ? (msg[0].message || msg[0]) : msg);
+        const msg = data.message || "Failed to sign up";
+        throw new Error(Array.isArray(msg) ? msg[0].message || msg[0] : msg);
       }
-      
-      setSuccess('Account created! Please check your email to verify.');
-    } catch (err: any) {
-      setError(err.message);
+
+      setRegisteredEmail(emailStr);
+      setIsGatewayView(true);
+      setCooldown(60);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "An error occurred");
     } finally {
       setIsLoading(false);
     }
   };
 
-  return (
-    <form onSubmit={handleSignUp} autoComplete="on" className="flex flex-col gap-6">
-      <div className="flex flex-col items-center gap-2 text-center">
-        <h1 className="text-3xl font-bold">Create an account</h1>
-        <p className="text-balance text-base text-muted-foreground">Enter your details below to sign up</p>
-      </div>
-      <div className="grid gap-4">
-        {error && <div className="text-sm font-medium text-destructive text-center bg-destructive/10 p-3 rounded-md">{error}</div>}
-        {success && <div className="text-sm font-medium text-green-600 dark:text-green-400 text-center bg-green-500/10 p-3 rounded-md">{success}</div>}
-        
-        <div className="grid gap-2">
-          <Label>Account Type</Label>
-          <div className="grid grid-cols-3 gap-2">
-            <button type="button" disabled={isLoading} onClick={() => setAccountType('pet_owner')} className={cn("border rounded-lg px-2 py-2 text-sm font-medium text-center transition-colors", accountType === 'pet_owner' ? "bg-primary text-primary-foreground border-primary" : "bg-background hover:bg-accent border-input disabled:opacity-50")}>Pet Owner</button>
-            <button type="button" disabled={isLoading} onClick={() => setAccountType('service_provider')} className={cn("border rounded-lg px-2 py-2 text-sm font-medium text-center transition-colors", accountType === 'service_provider' ? "bg-primary text-primary-foreground border-primary" : "bg-background hover:bg-accent border-input disabled:opacity-50")}>Service</button>
-            <button type="button" disabled={isLoading} onClick={() => setAccountType('vendor')} className={cn("border rounded-lg px-2 py-2 text-sm font-medium text-center transition-colors", accountType === 'vendor' ? "bg-primary text-primary-foreground border-primary" : "bg-background hover:bg-accent border-input disabled:opacity-50")}>Vendor</button>
-          </div>
-          <input type="hidden" name="account_type" value={accountType} />
-        </div>
-        <div className="grid gap-1"><Label htmlFor="name">Full Name</Label><Input id="name" name="name" type="text" placeholder="John Doe" required autoComplete="name" disabled={isLoading} /></div>
-        <div className="grid gap-2"><Label htmlFor="email">Email</Label><Input id="email" name="email" type="email" placeholder="m@example.com" required autoComplete="email" disabled={isLoading} /></div>
-        <div className="grid gap-2"><Label htmlFor="phone">Phone Number</Label><Input id="phone" name="phone" type="tel" placeholder="+201000000000" required pattern="^\+20[0-9]{10}$" title="Must be a valid Egyptian number starting with +20 followed by 10 digits" disabled={isLoading} /></div>
-        <PasswordInput name="password" label="Password" required autoComplete="new-password" placeholder="Password" disabled={isLoading}/>
-        <PasswordInput name="confirm-password" label="Confirm Password" required autoComplete="new-password" placeholder="Confirm Password" disabled={isLoading}/>
-        <Button type="submit" disabled={isLoading} className="mt-2 bg-foreground text-background hover:bg-foreground/90">
-          {isLoading ? 'Creating Account...' : 'Sign Up'}
-        </Button>
-      </div>
-    </form>
-  );
-}
+  const triggerResend = async (email: string) => {
+    if (cooldown > 0 || isLoading) return;
+    setIsLoading(true);
+    setResendStatus("");
 
-function AuthFormContainer({ isSignIn, onToggle }: { isSignIn: boolean; onToggle: () => void; }) {
-    return (
-        <div className="mx-auto grid w-[400px] gap-4">
-            {isSignIn ? <SignInForm /> : <SignUpForm />}
-            <div className="text-center text-base">
-                {isSignIn ? "Don't have an account?" : "Already have an account?"}{" "}
-                <Button variant="link" className="pl-1 text-base text-foreground" onClick={onToggle}>
-                    {isSignIn ? "Sign up" : "Sign in"}
-                </Button>
-            </div>
-            <div className="relative text-center text-sm after:absolute after:inset-0 after:top-1/2 after:z-0 after:flex after:items-center after:border-t after:border-border mt-4 mb-2">
-                <span className="relative z-10 bg-background px-2 text-muted-foreground text-sm">Or continue with</span>
-            </div>
-            <Button type="button" className="bg-foreground text-background hover:bg-foreground/90" onClick={() => console.log("UI: Google button clicked")}>
-                <img src="https://www.svgrepo.com/show/475656/google-color.svg" alt="Google icon" className="mr-2 h-5 w-5" />
-                Continue with Google
-            </Button>
-        </div>
-    )
-}
+    try {
+      const res = await fetch("/api/auth/resend-verification", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email }),
+      });
+      const data = await res.json();
 
-interface AuthContentProps {
-    image?: {
-        src: string;
-        alt: string;
-    };
-    quote?: {
-        text: string;
-        author: string;
+      if (!res.ok) {
+        throw new Error(data.message || "Failed to resend email");
+      }
+
+      setResendStatus("Verification link resent successfully! Check your inbox.");
+      setCooldown(60);
+    } catch (err: unknown) {
+      setResendStatus(err instanceof Error ? err.message : "An error occurred");
+    } finally {
+      setIsLoading(false);
     }
-}
-
-interface AuthUIProps {
-    signInContent?: AuthContentProps;
-    signUpContent?: AuthContentProps;
-}
-
-const defaultSignInContent = {
-    image: {
-        src: "/auth-bg.png",
-        alt: "A happy golden retriever and kitten"
-    },
-    quote: {
-        text: "Welcome back! Your furry friends missed you.",
-        author: "The PetSpot Team"
-    }
-};
-
-const defaultSignUpContent = {
-    image: {
-        src: "/auth-bg.png",
-        alt: "A happy golden retriever and kitten"
-    },
-    quote: {
-        text: "Join the pack. A new adventure awaits you and your pets.",
-        author: "The PetSpot Team"
-    }
-};
-
-export function AuthUI({ signInContent = {}, signUpContent = {}, defaultIsSignIn = true }: AuthUIProps) {
-  const [isSignIn, setIsSignIn] = useState(defaultIsSignIn);
-  const toggleForm = () => setIsSignIn((prev) => !prev);
-
-  const finalSignInContent = {
-      image: { ...defaultSignInContent.image, ...signInContent.image },
-      quote: { ...defaultSignInContent.quote, ...signInContent.quote },
-  };
-  const finalSignUpContent = {
-      image: { ...defaultSignUpContent.image, ...signUpContent.image },
-      quote: { ...defaultSignUpContent.quote, ...signUpContent.quote },
   };
 
-  const currentContent = isSignIn ? finalSignInContent : finalSignUpContent;
+  const handleResend = () => triggerResend(registeredEmail);
+
+  const handleResendFromLogin = async () => {
+    const emailInput = document.getElementsByName("email")[0] as HTMLInputElement;
+    const emailStr = (emailInput?.value || "").trim();
+    if (!emailStr) {
+      setError("Please fill in the email field first");
+      return;
+    }
+    await triggerResend(emailStr);
+  };
+
+  const handleGoogleSuccess = async (credentialResponse: { credential?: string }) => {
+    try {
+      const res = await fetch("/api/auth/google", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ idToken: credentialResponse.credential }),
+      });
+      const data = await res.json();
+
+      if (!res.ok) {
+        setError("Google login failed");
+        return;
+      }
+
+      await refreshUser();
+      window.location.href = "/pets";
+    } catch (err) {
+      setError("Error during Google login");
+    }
+  };
 
   return (
-    <div className={cn("w-full min-h-screen", isSignIn ? "md:grid md:grid-cols-2" : "flex items-center justify-center")}>
-      <style>{`
-        input[type="password"]::-ms-reveal,
-        input[type="password"]::-ms-clear {
-          display: none;
-        }
-      `}</style>
-      <div className={cn("flex items-center justify-center p-6", isSignIn ? "h-screen md:h-auto md:p-0 md:py-12" : "w-full max-w-md")}>
-        <AuthFormContainer isSignIn={isSignIn} onToggle={toggleForm} />
-      </div>
-
-      {isSignIn && (
-        <div
-        className="hidden md:block relative bg-cover bg-center transition-all duration-500 ease-in-out"
-        style={{ backgroundImage: `url(${currentContent.image.src})` }}
-        key={currentContent.image.src}
+    <div className="min-h-screen flex flex-col md:flex-row bg-[#FFF8F6] font-sans selection:bg-[#00E5FF] text-[#261814]">
+      {/* Back Button */}
+      <Link
+        href="/"
+        className="absolute top-6 left-6 z-50 flex items-center gap-2 border-2 border-black bg-white px-4 py-1.5 text-xs font-extrabold uppercase shadow-[3px_3px_0px_0px_rgba(0,0,0,1)] hover:translate-x-[-1px] hover:translate-y-[-1px] transition-all"
       >
+        <ArrowLeft className="w-4 h-4" /> Back to Home
+      </Link>
 
-        <div className="absolute inset-x-0 bottom-0 h-[100px] bg-gradient-to-t from-background to-transparent" />
-        
-        <div className="relative z-10 flex h-full flex-col items-center justify-end p-2 pb-6">
-            <blockquote className="space-y-2 text-center text-foreground">
-              <p className="text-lg font-medium">
-                “<Typewriter
-                    key={currentContent.quote.text}
-                    text={currentContent.quote.text}
-                    speed={60}
-                  />”
-              </p>
-              <cite className="block text-sm font-light text-muted-foreground not-italic">
-                  — {currentContent.quote.author}
-              </cite>
-            </blockquote>
+      {/* LEFT HERO PANEL (Stitch Style) */}
+      <section className="w-full md:w-1/2 bg-[#FF6B35] relative overflow-hidden flex flex-col items-center justify-center p-8 md:p-16 border-b-3 md:border-b-0 md:border-r-3 border-black">
+        <div className="relative z-10 w-full max-w-lg">
+          <div className="mb-8">
+            <div className="flex items-center gap-3 bg-white border-2 border-black px-4 py-2 shadow-[4px_4px_0px_0px_rgba(0,0,0,1)] inline-flex mb-8">
+              <img src="/logo2.png" alt="PetSpot Logo" className="w-10 h-10 object-contain" />
+              <span className="font-playwrite text-2xl font-bold text-black">PetSpot</span>
+            </div>
+            <h1 className="text-4xl md:text-6xl font-extrabold text-white leading-none mb-6 uppercase tracking-tight">
+              Cairo&apos;s #1 <br />
+              <span className="text-black bg-[#00E5FF] px-3 border-2 border-black">Pet Community</span>
+            </h1>
+            <p className="font-sans font-bold text-base md:text-lg text-white max-w-sm mb-8">
+              Join the pack! Share moments, find vets, and match your pets with friends in Egypt.
+            </p>
+          </div>
+
+          {/* Floating Sticker Cards */}
+          <div className="relative h-60 w-full hidden sm:block">
+            <div className="absolute top-0 left-0 w-48 bg-white border-2 border-black p-2 shadow-[4px_4px_0px_0px_rgba(0,0,0,1)] rotate-[-4deg]">
+              <div className="w-full aspect-square bg-neutral-100 mb-2 overflow-hidden border-2 border-black">
+                <img
+                  src="https://images.unsplash.com/photo-1552053831-71594a27632d?auto=format&fit=crop&w=300&q=80"
+                  alt="Habibi"
+                  className="w-full h-full object-cover"
+                />
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="font-extrabold text-xs text-black">Habibi, 3y</span>
+                <span className="bg-[#FF6B35] text-white text-[10px] font-extrabold px-2 py-0.5 border border-black">CAIRO</span>
+              </div>
+            </div>
+
+            <div className="absolute top-8 right-0 w-40 bg-white border-2 border-black p-2 shadow-[4px_4px_0px_0px_rgba(0,0,0,1)] rotate-[6deg]">
+              <div className="w-full aspect-square bg-neutral-100 mb-2 overflow-hidden border-2 border-black">
+                <img
+                  src="https://images.unsplash.com/photo-1514888286974-6c03e2ca1dba?auto=format&fit=crop&w=300&q=80"
+                  alt="Cleo"
+                  className="w-full h-full object-cover"
+                />
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="font-extrabold text-xs text-black">Cleo, 1y</span>
+                <span className="bg-[#00E5FF] text-black text-[10px] font-extrabold px-2 py-0.5 border border-black">GIZA</span>
+              </div>
+            </div>
+          </div>
+
+          <div className="mt-8 inline-flex items-center gap-3 bg-[#FDFF00] border-2 border-black px-4 py-3 shadow-[4px_4px_0px_0px_rgba(0,0,0,1)] rotate-[-1deg]">
+            <Sparkles className="w-5 h-5 text-black" />
+            <span className="font-extrabold text-xs uppercase tracking-wider text-black">Join 50k+ pets in Egypt</span>
+          </div>
         </div>
-      </div>
-      )}
+      </section>
+
+      {/* RIGHT AUTH PANEL */}
+      <section className="w-full md:w-1/2 flex items-center justify-center p-6 md:p-12">
+        <div className="w-full max-w-md bg-white border-3 border-black p-8 shadow-[8px_8px_0px_0px_rgba(0,0,0,1)] relative">
+          
+          {isGatewayView ? (
+            <div className="flex flex-col items-center text-center gap-6">
+              <div className="w-20 h-20 bg-[#00F5D4] border-3 border-black rounded-full flex items-center justify-center shadow-[4px_4px_0px_0px_rgba(0,0,0,1)]">
+                <span className="text-3xl">✉️</span>
+              </div>
+
+              <div>
+                <span className="inline-block bg-[#FDFF00] border-2 border-black px-3 py-1 text-xs font-extrabold uppercase tracking-wider shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] mb-2">
+                  Check Your Email
+                </span>
+                <h2 className="text-2xl font-extrabold uppercase text-black">Verification Link Sent</h2>
+                <p className="text-xs font-medium text-neutral-700 mt-2">
+                  We sent an activation link to <span className="font-bold text-[#FF6B35] underline">{registeredEmail}</span>.
+                </p>
+              </div>
+
+              <button
+                onClick={() => { window.location.href = '/login'; }}
+                className="w-full py-3 bg-[#FF6B35] text-white font-extrabold uppercase border-2 border-black shadow-[4px_4px_0px_0px_rgba(0,0,0,1)]"
+              >
+                Proceed to Sign In
+              </button>
+
+              <div className="w-full">
+                <button
+                  type="button"
+                  onClick={handleResend}
+                  disabled={cooldown > 0 || isLoading}
+                  className="w-full py-2.5 bg-[#FDFF00] text-black font-extrabold uppercase border-2 border-black shadow-[3px_3px_0px_0px_rgba(0,0,0,1)] disabled:bg-neutral-100 disabled:text-neutral-400 disabled:shadow-none disabled:translate-x-[3px] disabled:translate-y-[3px] transition-all text-xs"
+                >
+                  {cooldown > 0 ? `Resend link in ${cooldown}s` : "Resend Verification Email ✉️"}
+                </button>
+                {resendStatus && (
+                  <p className="text-[11px] font-bold text-neutral-700 bg-[#00F5D4]/10 p-2 border border-black mt-2">
+                    {resendStatus}
+                  </p>
+                )}
+              </div>
+            </div>
+          ) : (
+            <>
+              {/* Toggle Tabs */}
+              <div className="flex gap-0 mb-6 border-2 border-black overflow-hidden shadow-[2px_2px_0px_0px_rgba(0,0,0,1)]">
+                <button
+                  type="button"
+                  onClick={() => { setIsSignIn(false); setError(""); }}
+                  className={`flex-1 py-3 font-extrabold text-xs uppercase tracking-wider transition-all ${
+                    !isSignIn ? "bg-[#00E5FF] text-black border-r-2 border-black" : "bg-white text-neutral-600 hover:bg-neutral-100"
+                  }`}
+                >
+                  SIGN UP
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setIsSignIn(true); setError(""); }}
+                  className={`flex-1 py-3 font-extrabold text-xs uppercase tracking-wider transition-all ${
+                    isSignIn ? "bg-[#00E5FF] text-black border-l-2 border-black" : "bg-white text-neutral-600 hover:bg-neutral-100"
+                  }`}
+                >
+                  LOG IN
+                </button>
+              </div>
+
+              {error && (
+                <div className="mb-4 text-xs font-extrabold text-red-600 bg-red-50 p-3 border-2 border-black shadow-[2px_2px_0px_0px_rgba(0,0,0,1)]">
+                  {error === "EMAIL_NOT_VERIFIED" ? (
+                    <div className="flex flex-col gap-2">
+                      <span className="text-left block">Your email is not verified yet. Please check your inbox or resend the verification email below.</span>
+                      <button
+                        type="button"
+                        onClick={handleResendFromLogin}
+                        disabled={cooldown > 0 || isLoading}
+                        className="mt-1 py-1.5 bg-[#FDFF00] text-black font-extrabold text-[11px] uppercase border-2 border-black shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] disabled:bg-neutral-100 disabled:text-neutral-400 disabled:shadow-none disabled:translate-x-[2px] disabled:translate-y-[2px] transition-all self-start px-3"
+                      >
+                        {cooldown > 0 ? `Resend in ${cooldown}s` : "Resend Email ✉️"}
+                      </button>
+                      {resendStatus && (
+                        <p className="text-[10px] text-neutral-600 font-bold mt-1 text-left">{resendStatus}</p>
+                      )}
+                    </div>
+                  ) : (
+                    error
+                  )}
+                </div>
+              )}
+
+              {/* SIGN IN FORM */}
+              {isSignIn ? (
+                <form onSubmit={handleSignIn} className="space-y-4">
+                  <div className="space-y-1">
+                    <label className="font-extrabold text-xs uppercase tracking-wider">Email Address</label>
+                    <input
+                      name="email"
+                      type="email"
+                      required
+                      placeholder="youssef@example.com"
+                      className="w-full p-3 bg-[#FFF8F6] border-2 border-black font-medium text-sm focus:bg-white outline-none"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="font-extrabold text-xs uppercase tracking-wider">Password</label>
+                    <input
+                      name="password"
+                      type="password"
+                      required
+                      placeholder="••••••••"
+                      className="w-full p-3 bg-[#FFF8F6] border-2 border-black font-medium text-sm focus:bg-white outline-none"
+                    />
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={isLoading}
+                    className="w-full py-4 mt-2 bg-[#00E5FF] text-black font-extrabold text-sm uppercase tracking-wider border-2 border-black shadow-[4px_4px_0px_0px_rgba(0,0,0,1)] active:translate-x-[2px] active:translate-y-[2px] active:shadow-none transition-all"
+                  >
+                    {isLoading ? "Signing In..." : "Welcome Back 🐾"}
+                  </button>
+                </form>
+              ) : (
+                /* SIGN UP FORM */
+                <form onSubmit={handleSignUp} className="space-y-4">
+                  <div className="space-y-1">
+                    <label className="font-extrabold text-xs uppercase tracking-wider">Username</label>
+                    <input
+                      name="username"
+                      type="text"
+                      required
+                      placeholder="youssef_ahmed"
+                      className="w-full p-3 bg-[#FFF8F6] border-2 border-black font-medium text-sm focus:bg-white outline-none"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="font-extrabold text-xs uppercase tracking-wider">Full Name</label>
+                    <input
+                      name="name"
+                      type="text"
+                      required
+                      placeholder="Youssef Ahmed"
+                      className="w-full p-3 bg-[#FFF8F6] border-2 border-black font-medium text-sm focus:bg-white outline-none"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="font-extrabold text-xs uppercase tracking-wider">Email Address</label>
+                    <input
+                      name="email"
+                      type="email"
+                      required
+                      placeholder="youssef@example.com"
+                      className="w-full p-3 bg-[#FFF8F6] border-2 border-black font-medium text-sm focus:bg-white outline-none"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="font-extrabold text-xs uppercase tracking-wider">Phone Number</label>
+                    <div className="flex gap-2">
+                      <div className="flex items-center gap-1 bg-[#FDFF00] border-2 border-black px-3 font-extrabold text-xs text-black shadow-[2px_2px_0px_0px_rgba(0,0,0,1)]">
+                        <span>🇪🇬 +20</span>
+                      </div>
+                      <input
+                        name="phone"
+                        type="tel"
+                        placeholder="01012345678"
+                        className="flex-1 p-3 bg-[#FFF8F6] border-2 border-black font-medium text-sm focus:bg-white outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="font-extrabold text-xs uppercase tracking-wider">Password</label>
+                    <input
+                      name="password"
+                      type="password"
+                      required
+                      placeholder="••••••••"
+                      className="w-full p-3 bg-[#FFF8F6] border-2 border-black font-medium text-sm focus:bg-white outline-none"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="font-extrabold text-xs uppercase tracking-wider">Confirm Password</label>
+                    <input
+                      name="confirmPassword"
+                      type="password"
+                      required
+                      placeholder="••••••••"
+                      className="w-full p-3 bg-[#FFF8F6] border-2 border-black font-medium text-sm focus:bg-white outline-none"
+                    />
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={isLoading}
+                    className="w-full py-4 mt-2 bg-[#FF6B35] text-white font-extrabold text-sm uppercase tracking-wider border-2 border-black shadow-[4px_4px_0px_0px_rgba(0,0,0,1)] active:translate-x-[2px] active:translate-y-[2px] active:shadow-none transition-all"
+                  >
+                    {isLoading ? "Creating Account..." : "Create Account 🐾"}
+                  </button>
+                </form>
+              )}
+
+              {/* Social Login */}
+              <div className="mt-6 pt-6 border-t-2 border-black text-center">
+                <p className="font-extrabold text-xs uppercase text-neutral-500 mb-3">Or continue with</p>
+                <div className="flex flex-col gap-2 items-center w-full">
+                  <GoogleLogin
+                    onSuccess={handleGoogleSuccess}
+                    onError={() => setError("Google login failed")}
+                    shape="rectangular"
+                    theme="outline"
+                  />
+                  {process.env.NODE_ENV === "development" && (
+                    <button
+                      type="button"
+                      onClick={() => handleGoogleSuccess({ credential: "mock_google_token" })}
+                      className="w-full py-2 border-2 border-dashed border-[#FF6B35] text-[#FF6B35] font-extrabold text-xs uppercase hover:bg-[#FF6B35]/10 transition-colors"
+                    >
+                      Dev Bypass (Mock Google Login)
+                    </button>
+                  )}
+                </div>
+              </div>
+            </>
+          )}
+        </div>
+      </section>
     </div>
   );
 }

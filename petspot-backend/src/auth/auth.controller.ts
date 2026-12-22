@@ -25,9 +25,10 @@ import { AuthUser } from '../common/types/auth.types';
 import { SignupDto, SignupSchema } from './dto/signup.dto';
 import { LoginDto, LoginSchema } from './dto/login.dto';
 import { RefreshTokenDto, RefreshTokenSchema } from './dto/refresh-token.dto';
-import { ForgotPasswordDto, ForgotPasswordSchema, ResetPasswordDto, ResetPasswordSchema } from './dto/password.dto';
+import { ForgotPasswordDto, ForgotPasswordSchema, ResetPasswordDto, ResetPasswordSchema, ChangePasswordDto, ChangePasswordSchema } from './dto/password.dto';
 import { SendPhoneOtpDto, SendPhoneOtpSchema, VerifyPhoneOtpDto, VerifyPhoneOtpSchema } from './dto/phone-otp.dto';
 import { VerifyEmailDto, VerifyEmailSchema } from './dto/verify-email.dto';
+import { ResendVerificationDto, ResendVerificationSchema } from './dto/resend-verification.dto';
 import { LogoutDto, LogoutSchema } from './dto/misc.dto';
 
 import {
@@ -37,6 +38,7 @@ import {
   ForgotPasswordApiDto,
   ResetPasswordApiDto,
   VerifyEmailApiDto,
+  ResendVerificationApiDto,
   LogoutApiDto,
   SendPhoneOtpApiDto,
   VerifyPhoneOtpApiDto,
@@ -66,7 +68,7 @@ export class AuthController {
   @ApiOperation({
     summary: 'Register a new user',
     description:
-      'Creates a new user account. Supabase automatically sends a verification email. ' +
+      'Creates a new user account. The system automatically sends a verification email. ' +
       'The account is functional but `is_verified` will be false until the email is confirmed.',
   })
   @ApiBody({ type: SignupApiDto })
@@ -83,8 +85,8 @@ export class AuthController {
   @ApiOperation({
     summary: 'Login with email and password',
     description:
-      'Returns a short-lived **access_token** (valid ~1 hour, managed by Supabase) and a **refresh_token** ' +
-      '(valid 7 days). Store both securely. Use the access_token as `Authorization: Bearer <token>`.',
+      'Returns a short-lived **access_token** (valid ~1 hour) and a **refresh_token** ' +
+      '(valid 30 days). Store both securely. Use the access_token as `Authorization: Bearer <token>`.',
   })
   @ApiBody({ type: LoginApiDto })
   @ApiResponse({ status: 200, description: 'Login successful — returns tokens and user info', schema: LoginResponseSchema })
@@ -102,7 +104,7 @@ export class AuthController {
     summary: 'Refresh an access token',
     description:
       'Exchanges a valid refresh_token for a new access_token + refresh_token pair. ' +
-      'Supabase rotates the refresh token on every call (refresh token rotation). ' +
+      'The system rotates the refresh token on every call (refresh token rotation). ' +
       'Discard the old tokens after calling this endpoint.',
   })
   @ApiBody({ type: RefreshTokenApiDto })
@@ -111,6 +113,42 @@ export class AuthController {
   @UsePipes(new ZodValidationPipe(RefreshTokenSchema))
   refresh(@Body() dto: RefreshTokenDto) {
     return this.authService.refreshToken(dto);
+  }
+
+  @Post('google')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Login with Google OAuth',
+    description: 'Accepts a Google ID token from the frontend and returns standard access/refresh tokens.',
+  })
+  @ApiBody({ schema: { type: 'object', properties: { idToken: { type: 'string' } }, required: ['idToken'] } })
+  @ApiResponse({ status: 200, description: 'Login successful', schema: LoginResponseSchema })
+  @ApiResponse({ status: 401, description: 'Invalid Google token', schema: UnauthorizedSchema })
+  googleLogin(@Body() dto: { idToken: string }) {
+    if (!dto.idToken) {
+      throw new Error('idToken is required'); // Will be caught by Nest exception filter
+    }
+    return this.authService.googleLogin(dto.idToken);
+  }
+
+  @Post('e2e-login')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: '[TEST ONLY] Master-token login — bypasses password check',
+    description:
+      'Issues a real JWT pair for a seeded user without a password. ' +
+      'Only available when `E2E_MASTER_TOKEN` env var is set and `NODE_ENV !== production`. ' +
+      'Requires `x-e2e-token` header matching the configured token. ' +
+      'Used by pets-suite and social-suite Playwright helpers to skip the login UI.',
+  })
+  @ApiResponse({ status: 200, description: 'Token pair issued', schema: LoginResponseSchema })
+  @ApiResponse({ status: 403, description: 'E2E mode disabled (production or token mismatch)' })
+  @ApiResponse({ status: 404, description: 'User not found — seeder not run yet' })
+  e2eLogin(
+    @Headers('x-e2e-token') token: string,
+    @Body() body: { email: string },
+  ) {
+    return this.authService.e2eLogin(body?.email, token ?? '');
   }
 
   @Post('forgot-password')
@@ -139,9 +177,9 @@ export class AuthController {
   @ApiOperation({
     summary: 'Reset password using token from email link',
     description:
-      'Applies a new password using the `access_token` extracted from the Supabase reset email link. ' +
-      'The link looks like: `https://your-app.com/auth/reset-password#access_token=<token>`. ' +
-      'Extract the `access_token` fragment and send it here.',
+      'Applies a new password using the `access_token` extracted from the reset email link. ' +
+      'The link looks like: `https://your-app.com/auth/reset-password?token=<token>`. ' +
+      'Extract the `token` parameter and send it here.',
   })
   @ApiBody({ type: ResetPasswordApiDto })
   @ApiResponse({
@@ -161,9 +199,9 @@ export class AuthController {
   @ApiOperation({
     summary: 'Verify email address via OTP token',
     description:
-      "Verifies the user's email using the `token` from the Supabase verification email. " +
-      'The email contains a link like: `https://your-app.com/auth/verify?token_hash=<token>&type=email`. ' +
-      'Extract `token_hash` as the `token` field.',
+      "Verifies the user's email using the `token` from the verification email. " +
+      'The email contains a link like: `https://your-app.com/auth/verify?token=<token>`. ' +
+      'Extract the `token` field.',
   })
   @ApiBody({ type: VerifyEmailApiDto })
   @ApiResponse({
@@ -175,6 +213,24 @@ export class AuthController {
   @UsePipes(new ZodValidationPipe(VerifyEmailSchema))
   verifyEmail(@Body() dto: VerifyEmailDto) {
     return this.authService.verifyEmail(dto);
+  }
+
+  @Post('resend-verification')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Resend verification email',
+    description: 'Generates and sends a new email verification token for unverified accounts.',
+  })
+  @ApiBody({ type: ResendVerificationApiDto })
+  @ApiResponse({
+    status: 200,
+    description: 'Verification email sent if account exists',
+    schema: MessageResponseSchema('Verification email sent if account exists'),
+  })
+  @ApiResponse({ status: 400, description: 'Validation error or email already verified', schema: ValidationErrorSchema })
+  @UsePipes(new ZodValidationPipe(ResendVerificationSchema))
+  resendVerification(@Body() dto: ResendVerificationDto) {
+    return this.authService.resendVerification(dto);
   }
 
   // ─── Authenticated Routes ────────────────────────────────────────────────────
@@ -206,6 +262,26 @@ export class AuthController {
     return this.authService.logout(user.id, token, dto.all_devices ?? false);
   }
 
+  @Post('change-password')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(AuthGuard)
+  @ApiBearerAuth('access-token')
+  @ApiOperation({
+    summary: 'Change current password',
+    description: 'Changes the authenticated user\'s password. Requires correct current password.',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Password changed successfully',
+    schema: MessageResponseSchema('Password changed successfully'),
+  })
+  @ApiResponse({ status: 400, description: 'Incorrect current password or invalid validation schema' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
+  @UsePipes(new ZodValidationPipe(ChangePasswordSchema))
+  changePassword(@CurrentUser() user: AuthUser, @Body() dto: ChangePasswordDto) {
+    return this.authService.changePassword(user.id, dto);
+  }
+
   @Post('phone/send-otp')
   @HttpCode(HttpStatus.OK)
   @UseGuards(AuthGuard)
@@ -216,7 +292,7 @@ export class AuthController {
   })
   @ApiBody({ type: SendPhoneOtpApiDto })
   @ApiResponse({ status: 200, description: 'OTP sent', schema: MessageResponseSchema('OTP sent') })
-  @ApiResponse({ status: 400, description: 'Validation error or Supabase error', schema: ValidationErrorSchema })
+  @ApiResponse({ status: 400, description: 'Validation error or system error', schema: ValidationErrorSchema })
   @ApiResponse({ status: 401, description: 'Unauthorized', schema: UnauthorizedSchema })
   @UsePipes(new ZodValidationPipe(SendPhoneOtpSchema))
   sendPhoneOtp(@Body() dto: SendPhoneOtpDto) {

@@ -97,6 +97,13 @@ export class VerifyEmailApiDto {
   type: 'email';
 }
 
+// ─── Resend Verification ──────────────────────────────────────────────────────
+
+export class ResendVerificationApiDto {
+  @ApiProperty({ example: 'johndoe@example.com' })
+  email: string;
+}
+
 // ─── Logout ──────────────────────────────────────────────────────────────────
 
 export class LogoutApiDto {

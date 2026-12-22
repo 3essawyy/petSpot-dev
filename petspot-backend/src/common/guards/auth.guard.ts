@@ -1,16 +1,27 @@
-import {
-  Injectable,
-  CanActivate,
-  ExecutionContext,
-  UnauthorizedException,
-} from '@nestjs/common';
+import { Injectable, CanActivate, ExecutionContext, UnauthorizedException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
 import { Request } from 'express';
-import { SupabaseService } from '../../supabase/supabase.service';
+import * as jwt from 'jsonwebtoken';
+import { Profile } from '../../auth/entities/profile.entity';
 import { AuthUser } from '../types/auth.types';
+
+interface JwtPayload {
+  sub: string;
+  roles: string[];
+  account_type: string;
+  iat?: number;
+  exp?: number;
+}
 
 @Injectable()
 export class AuthGuard implements CanActivate {
-  constructor(private readonly supabaseService: SupabaseService) {}
+  constructor(
+    private readonly configService: ConfigService,
+    @InjectRepository(Profile)
+    private readonly profilesRepo: Repository<Profile>,
+  ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<Request>();
@@ -20,21 +31,19 @@ export class AuthGuard implements CanActivate {
       throw new UnauthorizedException('No authentication token provided');
     }
 
-    const supabase = this.supabaseService.getClient();
-    const { data, error } = await supabase.auth.getUser(token);
-
-    if (error || !data.user) {
+    let payload: JwtPayload;
+    try {
+      const secret = this.configService.get<string>('JWT_SECRET') ?? '';
+      payload = jwt.verify(token, secret) as JwtPayload;
+    } catch {
       throw new UnauthorizedException('Invalid or expired token');
     }
 
-    // Fetch the full profile from the profiles table
-    const { data: profile, error: profileError } = await supabase
-      .from('profiles')
-      .select('id, display_name, account_type, roles, is_verified, is_active, is_suspended')
-      .eq('id', data.user.id)
-      .single();
+    const profile = await this.profilesRepo.findOne({
+      where: { id: payload.sub },
+    });
 
-    if (profileError || !profile) {
+    if (!profile) {
       throw new UnauthorizedException('User profile not found');
     }
 
@@ -46,25 +55,33 @@ export class AuthGuard implements CanActivate {
       throw new UnauthorizedException('Account is suspended');
     }
 
-    request.user = {
-      id: data.user.id,
-      email: data.user.email ?? '',
-      roles: profile.roles,
-      account_type: profile.account_type,
+    // Attach typed user to request — available in controllers via @CurrentUser()
+    (request as Request & { user: AuthUser }).user = {
+      id: profile.id,
+      email: '', // not in select — comes from JWT payload if needed
+      roles: profile.roles as AuthUser['roles'],
+      account_type: profile.account_type as AuthUser['account_type'],
       display_name: profile.display_name,
       is_verified: profile.is_verified,
       is_active: profile.is_active,
       is_suspended: profile.is_suspended,
-    } as AuthUser;
+    };
 
     return true;
   }
 
   private extractBearerToken(request: Request): string | null {
     const authorization = request.headers['authorization'];
-    if (!authorization || !authorization.startsWith('Bearer ')) {
-      return null;
+    if (authorization && authorization.startsWith('Bearer ')) {
+      return authorization.substring(7);
     }
-    return authorization.substring(7);
+    const cookieHeader = request.headers['cookie'];
+    if (cookieHeader) {
+      const match = cookieHeader.match(/(?:^|;\s*)access_token=([^;]+)/);
+      if (match) {
+        return match[1];
+      }
+    }
+    return null;
   }
 }

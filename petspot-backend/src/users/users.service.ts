@@ -5,116 +5,136 @@ import {
   Logger,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { SupabaseService } from '../supabase/supabase.service';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
+import { S3Client, PutObjectCommand } from '@aws-sdk/client-s3';
+import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+import { v4 as uuidv4 } from 'uuid';
+import { Profile } from '../auth/entities/profile.entity';
 import { UpdateProfileDto } from './dto/update-profile.dto';
 import { AvatarUploadDto, DeleteAccountDto, DeviceTokenDto } from './dto/user-misc.dto';
 
 @Injectable()
 export class UsersService {
   private readonly logger = new Logger(UsersService.name);
+  private readonly s3: S3Client;
 
   constructor(
-    private readonly supabaseService: SupabaseService,
+    @InjectRepository(Profile)
+    private readonly profilesRepo: Repository<Profile>,
     private readonly configService: ConfigService,
-  ) {}
+  ) {
+    const awsEndpoint = this.configService.get<string>('AWS_ENDPOINT');
+    const forcePathStyle = this.configService.get<boolean>('AWS_FORCE_PATH_STYLE');
+    const isLocal = awsEndpoint?.includes('localhost') || awsEndpoint?.includes('127.0.0.1');
+
+    this.s3 = new S3Client({
+      region: this.configService.get<string>('AWS_REGION') || 'eu-central-1',
+      credentials: {
+        accessKeyId: isLocal ? 'minioadmin' : (this.configService.get<string>('AWS_ACCESS_KEY_ID') || 'minioadmin'),
+        secretAccessKey: isLocal ? 'minioadmin' : (this.configService.get<string>('AWS_SECRET_ACCESS_KEY') || 'minioadmin'),
+      },
+      ...(awsEndpoint && { endpoint: awsEndpoint }),
+      ...(forcePathStyle && { forcePathStyle: true }),
+    });
+  }
 
   // ─────────────────────────────────────────────────────────────────────────────
   // GET /users/me
   // ─────────────────────────────────────────────────────────────────────────────
   async getMe(userId: string) {
-    const supabase = this.supabaseService.getClient();
+    const profile = await this.profilesRepo.findOne({
+      where: { id: userId },
+      select: {
+        id: true, email: true, display_name: true, bio: true, avatar_url: true, account_type: true, roles: true,
+        phone: true, location_city: true, is_verified: true, is_active: true, is_suspended: true,
+        is_private: true, pet_count: true, followers_count: true, following_count: true,
+        notification_preferences: true, created_at: true, last_login_at: true,
+      },
+    });
 
-    const { data, error } = await supabase
-      .from('profiles')
-      .select(
-        `
-        id, display_name, bio, avatar_url, account_type, roles,
-        phone, location_city, is_verified, is_active, is_suspended,
-        pet_count, follower_count, following_count,
-        notification_preferences, created_at, last_login_at
-      `,
-      )
-      .eq('id', userId)
-      .single();
-
-    if (error || !data) {
+    if (!profile) {
       throw new NotFoundException('User profile not found');
     }
 
-    return data;
+    return profile;
   }
 
   // ─────────────────────────────────────────────────────────────────────────────
   // PATCH /users/me
   // ─────────────────────────────────────────────────────────────────────────────
   async updateProfile(userId: string, dto: UpdateProfileDto) {
-    const supabase = this.supabaseService.getClient();
-
-    const { data, error } = await supabase
-      .from('profiles')
-      .update({ ...dto, updated_at: new Date().toISOString() })
-      .eq('id', userId)
-      .select(
-        `
-        id, display_name, bio, avatar_url, account_type, roles,
-        phone, location_city, is_verified, notification_preferences, updated_at
-      `,
-      )
-      .single();
-
-    if (error) {
-      throw new BadRequestException(error.message);
+    const profile = await this.profilesRepo.findOne({ where: { id: userId } });
+    if (!profile) {
+      throw new NotFoundException('User profile not found');
     }
 
-    return data;
+    // Merge updates — only override fields that were explicitly provided
+    Object.assign(profile, dto);
+    const updated = await this.profilesRepo.save(profile);
+
+    return {
+      id: updated.id,
+      display_name: updated.display_name,
+      bio: updated.bio,
+      avatar_url: updated.avatar_url,
+      location_city: updated.location_city,
+      notification_preferences: updated.notification_preferences,
+      updated_at: updated.updated_at,
+    };
   }
 
   // ─────────────────────────────────────────────────────────────────────────────
-  // POST /users/me/avatar
+  // POST /users/me/avatar  — generate S3 presigned upload URL
   // ─────────────────────────────────────────────────────────────────────────────
   async getAvatarUploadUrl(userId: string, dto: AvatarUploadDto) {
-    const supabase = this.supabaseService.getClient();
+    const ext = dto.mime_type.split('/')[1] ?? 'jpg'; // e.g. 'jpeg' → 'jpeg'
+    const key = `avatars/${userId}/${uuidv4()}.${ext}`;
+    const bucket = this.configService.get<string>('S3_BUCKET_NAME') || 'petspot-media';
 
-    const ext = dto.mime_type.split('/')[1]; // e.g. 'jpeg'
-    const key = `avatars/${userId}/profile.${ext}`;
+    try {
+      const command = new PutObjectCommand({
+        Bucket: bucket,
+        Key: key,
+        ContentType: dto.mime_type,
+      });
 
-    // Generate a signed upload URL via Supabase Storage
-    const { data, error } = await supabase.storage
-      .from('petspot-media')
-      .createSignedUploadUrl(key);
+      const upload_url = await getSignedUrl(this.s3, command, { expiresIn: 300 }); // 5 min
 
-    if (error) {
-      throw new BadRequestException(`Failed to generate upload URL: ${error.message}`);
+      const cloudFrontDomain = this.configService.get<string>('CLOUDFRONT_DOMAIN') || '';
+      const region = this.configService.get<string>('AWS_REGION') || 'eu-central-1';
+      const awsEndpoint = this.configService.get<string>('AWS_ENDPOINT');
+
+      let cdn_url: string;
+      if (cloudFrontDomain) {
+        cdn_url = `https://${cloudFrontDomain}/${key}`;
+      } else if (awsEndpoint) {
+        cdn_url = `${awsEndpoint}/${bucket}/${key}`;
+      } else {
+        cdn_url = `https://${bucket}.s3.${region}.amazonaws.com/${key}`;
+      }
+
+      return { upload_url, cdn_url, key };
+    } catch (err) {
+      this.logger.error('Failed to generate presigned URL', err);
+      throw new BadRequestException('Failed to generate upload URL');
     }
-
-    const cloudFrontDomain = this.configService.get<string>('CLOUDFRONT_DOMAIN') ?? '';
-    const cdnUrl = cloudFrontDomain ? `https://${cloudFrontDomain}/${key}` : data.signedUrl;
-
-    return {
-      upload_url: data.signedUrl,
-      cdn_url: cdnUrl,
-      token: data.token,
-    };
   }
 
   // ─────────────────────────────────────────────────────────────────────────────
   // DELETE /users/me/account
   // ─────────────────────────────────────────────────────────────────────────────
   async deleteAccount(userId: string, _dto: DeleteAccountDto) {
-    const supabase = this.supabaseService.getClient();
-
-    // Soft delete — set is_active = false, schedule hard delete via pg_cron
-    const { error } = await supabase
-      .from('profiles')
-      .update({
-        is_active: false,
-        deleted_at: new Date().toISOString(),
-      })
-      .eq('id', userId);
-
-    if (error) {
-      throw new BadRequestException(error.message);
+    const profile = await this.profilesRepo.findOne({ where: { id: userId } });
+    if (!profile) {
+      throw new NotFoundException('User profile not found');
     }
+
+    // Soft delete — set is_active = false, record deleted_at
+    await this.profilesRepo.update(userId, {
+      is_active: false,
+      deleted_at: new Date(),
+    });
 
     return {
       message: 'Account scheduled for deletion. You have 30 days to recover.',
@@ -125,24 +145,24 @@ export class UsersService {
   // POST /users/me/device-token
   // ─────────────────────────────────────────────────────────────────────────────
   async registerDeviceToken(userId: string, dto: DeviceTokenDto) {
-    const supabase = this.supabaseService.getClient();
+    const profile = await this.profilesRepo.findOne({
+      where: { id: userId },
+      select: { id: true, device_tokens: true },
+    });
 
-    // Fetch current device_tokens array
-    const { data: profile } = await supabase
-      .from('profiles')
-      .select('device_tokens')
-      .eq('id', userId)
-      .single();
+    if (!profile) {
+      throw new NotFoundException('User profile not found');
+    }
 
-    const existing: Array<{ token: string; platform: string }> = profile?.device_tokens ?? [];
+    const existing = profile.device_tokens ?? [];
 
-    // Upsert by token (replace if exists, add if new)
+    // Upsert: replace if token already exists, add if new
     const updated = [
       ...existing.filter((t) => t.token !== dto.token),
       { token: dto.token, platform: dto.platform },
     ];
 
-    await supabase.from('profiles').update({ device_tokens: updated }).eq('id', userId);
+    await this.profilesRepo.update(userId, { device_tokens: updated });
 
     return { message: 'Device token registered' };
   }
@@ -151,18 +171,17 @@ export class UsersService {
   // DELETE /users/me/device-token
   // ─────────────────────────────────────────────────────────────────────────────
   async removeDeviceToken(userId: string, token: string) {
-    const supabase = this.supabaseService.getClient();
+    const profile = await this.profilesRepo.findOne({
+      where: { id: userId },
+      select: { id: true, device_tokens: true },
+    });
 
-    const { data: profile } = await supabase
-      .from('profiles')
-      .select('device_tokens')
-      .eq('id', userId)
-      .single();
+    if (!profile) {
+      throw new NotFoundException('User profile not found');
+    }
 
-    const existing: Array<{ token: string; platform: string }> = profile?.device_tokens ?? [];
-    const updated = existing.filter((t) => t.token !== token);
-
-    await supabase.from('profiles').update({ device_tokens: updated }).eq('id', userId);
+    const updated = (profile.device_tokens ?? []).filter((t) => t.token !== token);
+    await this.profilesRepo.update(userId, { device_tokens: updated });
 
     return { message: 'Device token removed' };
   }

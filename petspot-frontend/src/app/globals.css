@@ -1,3 +1,5 @@
+@import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;600;700&family=Hanken+Grotesk:wght@400;600;700&family=Playwrite+BE+VLG:wght@100..400&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap');
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
@@ -10,6 +12,15 @@
   --font-sans: var(--font-sans);
   --font-mono: var(--font-geist-mono);
   --font-heading: var(--font-sans);
+  
+  /* Neo-Brutalism Pop Colors */
+  --color-neo-orange: #FF6B35;
+  --color-neo-yellow: #FDFF00;
+  --color-neo-pink: #FF007A;
+  --color-neo-teal: #00E5FF;
+  --color-neo-purple: #B5179E;
+  --color-neo-green: #00F5D4;
+
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -47,78 +58,77 @@
   --radius-3xl: calc(var(--radius) * 2.2);
   --radius-4xl: calc(var(--radius) * 2.6);
   --color-destructive-foreground: var(--destructive-foreground);
-  --radius-lg: var(--radius);
 }
 
 :root {
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.45 0.2 285); /* #5b21b6 - Deep Amethyst */
-  --primary-foreground: oklch(0.98 0 0);
-  --secondary: oklch(0.95 0.02 285);
-  --secondary-foreground: oklch(0.3 0.05 285);
-  --muted: oklch(0.95 0.02 285);
-  --muted-foreground: oklch(0.5 0.05 285);
-  --accent: oklch(0.95 0.02 285);
-  --accent-foreground: oklch(0.3 0.05 285);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.92 0.02 285);
-  --input: oklch(0.92 0.02 285);
-  --ring: oklch(0.53 0.2 285);
-  --chart-1: oklch(0.646 0.222 41.116);
-  --chart-2: oklch(0.600 0.118 184.704);
-  --chart-3: oklch(0.398 0.070 227.392);
-  --chart-4: oklch(0.828 0.189 84.429);
-  --chart-5: oklch(0.769 0.188 70.080);
-  --radius: 0.75rem;
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.45 0.2 285);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.95 0.02 285);
-  --sidebar-accent-foreground: oklch(0.3 0.05 285);
-  --sidebar-border: oklch(0.92 0.02 285);
-  --sidebar-ring: oklch(0.53 0.2 285);
-  --destructive-foreground: oklch(0.985 0 0);
+  --background: oklch(0.99 0.01 50);
+  --foreground: #000000;
+  --card: #FFFFFF;
+  --card-foreground: #000000;
+  --popover: #FFFFFF;
+  --popover-foreground: #000000;
+  --primary: #FF6B35; /* Neo Orange */
+  --primary-foreground: #FFFFFF;
+  --secondary: #FDFF00; /* Neo Yellow */
+  --secondary-foreground: #000000;
+  --muted: #F4F4F0;
+  --muted-foreground: #4A4A4A;
+  --accent: #00E5FF; /* Neo Teal */
+  --accent-foreground: #000000;
+  --destructive: #FF007A; /* Neo Pink */
+  --border: #000000;
+  --input: #000000;
+  --ring: #FF6B35;
+  --chart-1: #FF6B35;
+  --chart-2: #FDFF00;
+  --chart-3: #00E5FF;
+  --chart-4: #FF007A;
+  --chart-5: #00F5D4;
+  --radius: 0.5rem;
+  --sidebar: #FFFFFF;
+  --sidebar-foreground: #000000;
+  --sidebar-primary: #FF6B35;
+  --sidebar-primary-foreground: #FFFFFF;
+  --sidebar-accent: #FDFF00;
+  --sidebar-accent-foreground: #000000;
+  --sidebar-border: #000000;
+  --sidebar-ring: #FF6B35;
+  --destructive-foreground: #FFFFFF;
 }
 
 .dark {
-  --background: oklch(0.14 0.02 285); /* Deep Violet background */
-  --foreground: oklch(0.98 0.01 285);
-  --card: oklch(0.18 0.02 285);
-  --card-foreground: oklch(0.98 0.01 285);
-  --popover: oklch(0.18 0.02 285);
-  --popover-foreground: oklch(0.98 0.01 285);
-  --primary: oklch(0.55 0.2 285); /* #7c3aed - Amethyst Light */
-  --primary-foreground: oklch(0.2 0.05 285);
-  --secondary: oklch(0.25 0.05 285);
-  --secondary-foreground: oklch(0.98 0.01 285);
-  --muted: oklch(0.25 0.05 285);
-  --muted-foreground: oklch(0.7 0.05 285);
-  --accent: oklch(0.25 0.05 285);
-  --accent-foreground: oklch(0.98 0.01 285);
-  --destructive: oklch(0.396 0.141 25.723);
-  --border: oklch(0.25 0.05 285);
-  --input: oklch(0.25 0.05 285);
-  --ring: oklch(0.65 0.2 285);
-  --chart-1: oklch(0.488 0.243 264.376);
-  --chart-2: oklch(0.696 0.170 162.480);
-  --chart-3: oklch(0.769 0.188 70.080);
-  --chart-4: oklch(0.627 0.265 303.900);
-  --chart-5: oklch(0.645 0.246 16.439);
-  --sidebar: oklch(0.18 0.02 285);
-  --sidebar-foreground: oklch(0.98 0.01 285);
-  --sidebar-primary: oklch(0.55 0.2 285);
-  --sidebar-primary-foreground: oklch(0.2 0.05 285);
-  --sidebar-accent: oklch(0.25 0.05 285);
-  --sidebar-accent-foreground: oklch(0.98 0.01 285);
-  --sidebar-border: oklch(0.25 0.05 285);
-  --sidebar-ring: oklch(0.65 0.2 285);
-  --destructive-foreground: oklch(0.985 0 0);
+  --background: #121212;
+  --foreground: #FFFFFF;
+  --card: #1E1E1E;
+  --card-foreground: #FFFFFF;
+  --popover: #1E1E1E;
+  --popover-foreground: #FFFFFF;
+  --primary: #FF6B35;
+  --primary-foreground: #FFFFFF;
+  --secondary: #FDFF00;
+  --secondary-foreground: #000000;
+  --muted: #2A2A2A;
+  --muted-foreground: #A0A0A0;
+  --accent: #00E5FF;
+  --accent-foreground: #000000;
+  --destructive: #FF007A;
+  --border: #FFFFFF;
+  --input: #FFFFFF;
+  --ring: #FF6B35;
+  --chart-1: #FF6B35;
+  --chart-2: #FDFF00;
+  --chart-3: #00E5FF;
+  --chart-4: #FF007A;
+  --chart-5: #00F5D4;
+  --sidebar: #1E1E1E;
+  --sidebar-foreground: #FFFFFF;
+  --sidebar-primary: #FF6B35;
+  --sidebar-primary-foreground: #FFFFFF;
+  --sidebar-accent: #2A2A2A;
+  --sidebar-accent-foreground: #FFFFFF;
+  --sidebar-border: #FFFFFF;
+  --sidebar-ring: #FF6B35;
+  --destructive-foreground: #FFFFFF;
 }
 
 @layer base {
@@ -126,9 +136,48 @@
     @apply border-border outline-ring/50;
   }
   body {
-    @apply bg-background text-foreground;
+    @apply bg-background text-foreground font-sans;
   }
   html {
     @apply font-sans;
   }
+}
+
+/* Neo-Brutalism Utilities */
+.border-brutal {
+  border: 2px solid #000000;
+}
+.border-brutal-lg {
+  border: 3px solid #000000;
+}
+.shadow-brutal {
+  box-shadow: 4px 4px 0px 0px #000000;
+}
+.shadow-brutal-sm {
+  box-shadow: 2px 2px 0px 0px #000000;
+}
+.shadow-brutal-lg {
+  box-shadow: 6px 6px 0px 0px #000000;
+}
+
+/* Tactile Neo-Brutalism Button States */
+.button-brutal {
+  border: 2px solid #000000;
+  box-shadow: 4px 4px 0px 0px #000000;
+  transition: transform 0.1s ease-in-out, box-shadow 0.1s ease-in-out;
+}
+.button-brutal:hover {
+  transform: translate(-2px, -2px);
+  box-shadow: 6px 6px 0px 0px #000000;
+}
+.button-brutal:active {
+  transform: translate(2px, 2px);
+  box-shadow: 0px 0px 0px 0px #000000;
+}
+
+.font-playwrite {
+  font-family: "Playwrite BE VLG", cursive;
+  font-optical-sizing: auto;
+  font-weight: 400;
+  font-style: normal;
 }

@@ -1,44 +1,81 @@
-# ─── Dependencies ────────────────────────────────────────────────────────────
-node_modules/
+# ─── 1. Sensitive Credentials, Secrets & Keys ─────────────────────────────────
+# NEVER commit credentials, private keys, or environment secret files!
+*Credentials*
+*credentials*
+*Secret*
+*secret*
+*.pem
+*.key
+*.pfx
+*.p12
+*.cer
+*.crt
+*.id_rsa
+*.id_ed25519
 
-# ─── Build Output ─────────────────────────────────────────────────────────────
+# Environment Files
+.env
+.env.*
+!.env.example
+!.env.test.example
+
+# Specific Sensitive Files
+docs/GenMD/plan/PetSpot_06_Credentials.md
+docs/GenMD/plan/petspotRSA.pem
+
+# ─── 2. Executables & Binaries ────────────────────────────────────────────────
+*.exe
+*.exe.bak
+*.dll
+*.so
+*.dylib
+*.bin
+*.iso
+
+# ─── 3. Dependencies & Package Storage ────────────────────────────────────────
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+petspot-backend/storage/
+petspot-backend/src/seeds/media/
+
+# ─── 4. Build & Compiler Outputs ──────────────────────────────────────────────
 dist/
 build/
 .next/
 out/
-
-# ─── Environment Secrets ──────────────────────────────────────────────────────
-.env
-.env.local
-.env.development.local
-.env.test.local
-.env.production.local
-# Keep .env.example — it's safe to commit
-
-# ─── Supabase local dev ───────────────────────────────────────────────────────
-petspot-backend/supabase/.branches/
-petspot-backend/supabase/.temp/
-
-# ─── Logs ─────────────────────────────────────────────────────────────────────
-*.log
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-
-# ─── TypeScript ───────────────────────────────────────────────────────────────
 *.tsbuildinfo
 .eslintcache
 
-# ─── OS Files ─────────────────────────────────────────────────────────────────
+# ─── 5. Logs & Temporary Files ────────────────────────────────────────────────
+*.log
+logs/
+*.tmp
+*.temp
+
+# ─── 6. Test Reports, Coverage & Playwright Artifacts ─────────────────────────
+playwright-report/
+test-results/
+petspot-test/playwright-report/
+petspot-test/test-results/
+coverage/
+.nyc_output/
+
+# ─── 7. Local Database & Cache ────────────────────────────────────────────────
+*.sqlite
+*.db
+petspot-backend/supabase/.branches/
+petspot-backend/supabase/.temp/
+
+# ─── 8. OS & Editor Metadata ──────────────────────────────────────────────────
 .DS_Store
 Thumbs.db
 desktop.ini
-
-# ─── Editors ──────────────────────────────────────────────────────────────────
 .vscode/
 .idea/
 *.suo
-*.ntvs*
-*.njsproj
-*.sln
-*.sw?
+*.user
+*.userosscache
+*.sln.docstates

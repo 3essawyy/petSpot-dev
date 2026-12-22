@@ -7,6 +7,12 @@ import { ResponseInterceptor } from './common/interceptors/response.interceptor'
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
 
+  // Graceful shutdown — closes DB pool, Socket.IO, BullMQ workers on SIGINT/SIGTERM
+  app.enableShutdownHooks();
+  app.enableCors({
+    origin: true,
+    credentials: true,
+  });
   // Global prefix
   app.setGlobalPrefix('api/v1');
 
@@ -51,7 +57,7 @@ async function bootstrap() {
     customSiteTitle: 'PetSpot API Docs',
   });
 
-  await app.listen(process.env['PORT'] ?? 3000);
+  await app.listen(process.env['PORT'] ?? 3001, '0.0.0.0');
 
   // Graceful shutdown (SIGINT / SIGTERM)
   process.on('SIGINT', async () => {
